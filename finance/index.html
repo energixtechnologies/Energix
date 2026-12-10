@@ -9,7 +9,7 @@
 <link rel="icon" href="/img/favicon-32.png" sizes="32x32">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/finance/finance.css?v=32">
+<link rel="stylesheet" href="/finance/finance.css?v=33">
 </head>
 <body>
 
@@ -31,7 +31,7 @@
   <header class="top">
     <div class="wrap bar">
       <a href="/" class="brand"><img src="/img/logo-mark.png" alt="Energix Technologies"></a>
-      <div class="title"><b>Finance</b><span id="modeTag" class="tag"></span><span class="tag" style="background:#eef3ea;color:#245a0d">v32</span></div>
+      <div class="title"><b>Finance</b><span id="modeTag" class="tag"></span><span class="tag" style="background:#eef3ea;color:#245a0d">v33</span></div>
       <div class="who">
         <span id="userEmail" class="muted small"></span>
         <button class="btn ghost sm" id="sigBtn" type="button">Signatures &amp; stamp</button>
@@ -281,7 +281,7 @@
   <div id="proofView" class="proofview"></div>
 </dialog>
 <dialog id="bkDlg" class="dlg wide">
-  <div class="dlgbar"><b id="bkTitle">Bank letter</b><div><button class="btn ghost sm" id="bkClose" type="button">Close</button> <button class="btn primary sm" id="bkPdf" type="button">Download PDF</button></div></div>
+  <div class="dlgbar"><b id="bkTitle">Bank letter</b><div><button class="btn ghost sm" id="bkClose" type="button">Close</button> <button class="btn ghost sm" id="bkPrint" type="button">Print</button> <button class="btn primary sm" id="bkPdf" type="button">Download PDF</button></div></div>
   <form id="bkForm" class="bkform" autocomplete="off" onsubmit="return false"></form>
   <div id="bkPages" class="pages"></div>
 </dialog>
@@ -335,6 +335,6 @@
 
 <script src="/js/config.js"></script>
 <script src="/finance/vendor/jspdf.umd.min.js"></script>
-<script src="/finance/finance.js?v=32"></script>
+<script src="/finance/finance.js?v=33"></script>
 </body>
 </html>

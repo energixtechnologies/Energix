@@ -1314,9 +1314,10 @@ function renderBank() {
         actBtn('Delete', async () => { if (await askConfirm('Delete this bank account? Letters already issued are kept in the history.')) { try { await remove('bank_accounts', a.id); renderBank(); } catch (err) { fail(err); } } }, 'del'))));
   });
   table($('#bList'), [{ t: 'Bank' }, { t: 'Account no.' }, { t: 'IBAN' }, { t: '' }], rows, 'No bank accounts yet. Add one on the left.');
-  const hist = [...db.bank_letters].sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.created_at).localeCompare(String(a.created_at)));
-  table($('#bHist'), [{ t: 'Date' }, { t: 'Letter' }, { t: 'Account' }, { t: '' }], hist.map(l => { const a = byId('bank_accounts', l.account_id); return h('tr', {},
-    h('td', { text: fmtDate(l.date) }), h('td', { text: l.kind === 'certificate' ? 'Account maintenance certificate' : 'Bank statement request' }), h('td', { text: a ? bkLabel(a) : '(deleted account)' }),
+  const hist = [...db.bank_letters].sort((a, b) => (Date.parse(b.created_at) || 0) - (Date.parse(a.created_at) || 0) || String(b.date).localeCompare(String(a.date)));   // newest generated first
+  const genAt = t => { const d = new Date(t); return isNaN(d) ? '' : d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) + ', ' + d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true }); };
+  table($('#bHist'), [{ t: 'Letter date' }, { t: 'Generated (date & time)' }, { t: 'Letter' }, { t: 'Account' }, { t: '' }], hist.map(l => { const a = byId('bank_accounts', l.account_id); return h('tr', {},
+    h('td', { text: fmtDate(l.date) }), h('td', { text: genAt(l.created_at) }), h('td', { text: l.kind === 'certificate' ? 'Account maintenance certificate' : 'Bank statement request' }), h('td', { text: a ? bkLabel(a) : '(deleted account)' }),
     h('td', { class: 'acts' }, a ? actBtn('Open', () => openBankLetter(a, l.kind, l.data)) : null,
       actBtn('Delete', async () => { if (await askConfirm('Remove this entry from the letter history?')) { try { await remove('bank_letters', l.id); renderBank(); } catch (err) { fail(err); } } }, 'del'))); }), 'No letters issued yet.');
 }
@@ -1466,11 +1467,11 @@ function bkFileName(m) {
   const cl = t => String(t || '').replace(/[\\/:*?"<>|\u0000-\u001F]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 50);
   return [String(m.date || '').replace(/-/g, ''), cl(m.entity), cl(m.bank), m.kind === 'certificate' ? 'Account Maintenance Certificate' : 'Bank Statement Request'].filter(Boolean).join(' - ') + '.pdf';
 }
-$('#bkPdf').addEventListener('click', async () => {
+async function bkMake(mode) {
   try {
     if (!$('#bkForm [name=sign_mode]').value) { toast('Please answer: is a signature and stamp required on this letter?'); $('#bkForm [name=sign_mode]').focus(); return; }
     await bkRender(); if (!bkLast) return; const { m, pages } = bkLast;
-    const doc = toPDF(pages); doc.setProperties({ title: bkFileName(m).replace(/\.pdf$/, ''), author: m.entity, creator: 'Energix Finance' }); doc.save(bkFileName(m));
+    const doc = toPDF(pages); doc.setProperties({ title: bkFileName(m).replace(/\.pdf$/, ''), author: m.entity, creator: 'Energix Finance' }); if (mode === 'print') { bkPrintDoc(doc); } else doc.save(bkFileName(m));
     const keep = {}; ['kind', 'date', 'to', 'period', 'purpose', 'signed_stamped', 'cert_purpose', 'holders', 'opened', 'collector_name', 'collector_cnic', 'copy_attached', 'note', 'mention_iban', 'sign_mode'].forEach(k => { keep[k] = m[k]; });
     (bkA.signatories || []).forEach((s, i) => { keep['sg' + i] = m['sg' + i]; });
     if (trim(m.collector_name)) { try {
@@ -1479,9 +1480,16 @@ $('#bkPdf').addEventListener('click', async () => {
       list.unshift({ name: trim(m.collector_name), cnic: trim(m.collector_cnic) || (old && old.cnic) || '' });
       await save('drafts', { id: 'bank-collectors', data: { list }, created_at: new Date().toISOString() });
     } catch {} }
-    await save('bank_letters', { id: uid(), account_id: bkA.id, kind: m.kind, date: m.date, data: keep }); renderBank();
+    await save('bank_letters', { id: uid(), account_id: bkA.id, kind: m.kind, date: m.date, data: keep, created_at: new Date().toISOString() }); renderBank();
   } catch (err) { fail(err); }
-});
+}
+function bkPrintDoc(doc) {
+  const url = URL.createObjectURL(doc.output('blob')), f = document.createElement('iframe');
+  f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0'; f.src = url; document.body.appendChild(f);
+  f.onload = () => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch { window.open(url, '_blank'); } setTimeout(() => { f.remove(); URL.revokeObjectURL(url); }, 120000); };
+}
+$('#bkPdf').addEventListener('click', () => bkMake('download'));
+$('#bkPrint').addEventListener('click', () => bkMake('print'));
 
 function renderAll() { refreshSelects(); renderCustomers(); renderAccounts(); renderQuotations(); renderInvoices(); renderBank(); }
 function logout() { clearSession(); location.reload(); }
