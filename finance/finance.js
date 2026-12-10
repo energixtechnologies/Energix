@@ -1420,7 +1420,7 @@ async function openBankLetter(a, kind, saved) {
   const ids = new Set(); (a.signatories || []).forEach(s => s.sig && ids.add(s.sig)); if (a.stamp) ids.add(a.stamp);
   for (const id of ids) { const im = await loadAssetImg(id); if (im) bkSigs[id] = im; }
   const d = saved || {}, sgs = a.signatories || [];
-  let cdef = {}; try { const r = byId('drafts', 'bank-collector'); if (r && r.data) cdef = r.data || {}; } catch {}   // last-used collector, kept privately in the database (never in the public code)
+  let cdef = {}; try { const r = byId('drafts', 'bank-collectors'); if (r && r.data && r.data.list && r.data.list[0]) cdef = r.data.list[0]; } catch {}   // last-used collector, kept privately in the database (never in the public code)
   const fld = (label, el, cls) => h('label', { class: cls || '' }, label, el);
   const inp = (name, val, extra = {}) => h('input', { name, value: val == null ? '' : val, maxlength: 400, ...extra });
   const chk = (name, label, on) => h('label', { class: 'chk' }, h('input', { type: 'checkbox', name, checked: on ? true : null }), ' ' + label);
@@ -1429,6 +1429,13 @@ async function openBankLetter(a, kind, saved) {
   const to = h('textarea', { name: 'to', rows: 4 }); to.value = d.to != null ? d.to : ['The Branch Manager', a.bank, bankLine, a.branch_address].filter(Boolean).join('\n');
   const holders = h('textarea', { name: 'holders', rows: 3 }); holders.value = d.holders != null ? d.holders : holdersText(a.holders);
   const note = h('textarea', { name: 'note', rows: 2 }); note.value = d.note || '';
+  const perOpts = ['last six months till date', 'from account opening till date'];
+  const perCur = d.period || perOpts[1]; if (!perOpts.includes(perCur)) perOpts.push(perCur);
+  const perSel = h('select', { name: 'period' }, perOpts.map(t => h('option', { value: t, text: t.charAt(0).toUpperCase() + t.slice(1) })));
+  perSel.value = perCur;
+  let people = []; try { const r = byId('drafts', 'bank-collectors'); people = (r && r.data && r.data.list) || []; } catch {}
+  const pplSel = h('select', { name: 'saved_person' }, [h('option', { value: '', text: '— Saved people —' })].concat(people.map((q, i) => h('option', { value: String(i), text: q.name + (q.cnic ? ' - ' + q.cnic : '') }))));
+  pplSel.addEventListener('change', () => { const q = people[+pplSel.value]; if (!q) return; $('#bkForm [name=collector_name]').value = q.name; $('#bkForm [name=collector_cnic]').value = q.cnic || ''; $('#bkForm').dispatchEvent(new Event('input', { bubbles: true })); });
   const dl = h('datalist', { id: 'bkPeriods' }, BKPERIODS.map(p => h('option', { value: p })));
   const dl2 = h('datalist', { id: 'bkPurposes' }, ['our record', 'Federal Board of Revenue and Punjab Revenue Authority', 'Punjab Revenue Authority (PRA)', 'Federal Board of Revenue (FBR)'].map(p => h('option', { value: p })));
   const hasSt = !!(a.stamp && bkSigs[a.stamp]);
@@ -1439,11 +1446,12 @@ async function openBankLetter(a, kind, saved) {
     h('div', { class: 'row3' }, fld('Letter', kindSel), fld('Date', inp('date', d.date || today(), { type: 'date' })), chk('mention_iban', 'Also mention the IBAN', d.mention_iban)),
     fld('Addressed to', to),
     h('div', { class: 'bk-st' },
-      h('div', { class: 'row2' }, fld('Statement period', inp('period', d.period || 'since account opening', { list: 'bkPeriods' })), fld('Purpose / to be submitted to', inp('purpose', d.purpose != null ? d.purpose : 'our record', { list: 'bkPurposes' }))),
+      h('div', { class: 'row2' }, fld('Statement period', perSel), fld('Purpose / to be submitted to', inp('purpose', d.purpose != null ? d.purpose : 'our record', { list: 'bkPurposes' }))),
       chk('signed_stamped', 'Statement must be signed and stamped by the bank', d.signed_stamped), dl, dl2),
     h('div', { class: 'bk-ce' },
       fld('Reason (type **text** for bold)', inp('cert_purpose', d.cert_purpose != null ? d.cert_purpose : 'For registration purposes with **PRA (Punjab Revenue Authority)**')),
       h('div', { class: 'row2' }, fld('Account holders with ID card numbers (one per line: Name | CNIC)', holders), fld('Account opening date', inp('opened', d.opened != null ? d.opened : "To be added from the bank's record")))),
+    fld('Saved authorised person (one tap fills name and CNIC)', pplSel),
     h('div', { class: 'row3' }, fld('Authorised person to collect', inp('collector_name', d.collector_name != null ? d.collector_name : (cdef.name || ''))), fld('Their CNIC no.', inp('collector_cnic', d.collector_cnic != null ? d.collector_cnic : (cdef.cnic || ''))), chk('copy_attached', 'CNIC copy attached', d.copy_attached != null ? d.copy_attached : true)),
     fld('Extra paragraph (optional, **bold** supported)', note),
     h('div', { class: 'bksigs' }, h('b', { text: 'Signed by' }), sgs.map((s, i) => h('span', { class: 'bksg' }, chk('sg' + i, s.name + (s.title ? ', ' + s.title : '') + (s.sig && !bkSigs[s.sig] ? ' (signature not uploaded yet)' : ''), d['sg' + i] != null ? d['sg' + i] : true))),
@@ -1465,7 +1473,12 @@ $('#bkPdf').addEventListener('click', async () => {
     const doc = toPDF(pages); doc.setProperties({ title: bkFileName(m).replace(/\.pdf$/, ''), author: m.entity, creator: 'Energix Finance' }); doc.save(bkFileName(m));
     const keep = {}; ['kind', 'date', 'to', 'period', 'purpose', 'signed_stamped', 'cert_purpose', 'holders', 'opened', 'collector_name', 'collector_cnic', 'copy_attached', 'note', 'mention_iban', 'sign_mode'].forEach(k => { keep[k] = m[k]; });
     (bkA.signatories || []).forEach((s, i) => { keep['sg' + i] = m['sg' + i]; });
-    if (trim(m.collector_name)) { try { await save('drafts', { id: 'bank-collector', data: { name: trim(m.collector_name), cnic: trim(m.collector_cnic) }, created_at: new Date().toISOString() }); } catch {} }
+    if (trim(m.collector_name)) { try {
+      const r = byId('drafts', 'bank-collectors'), list = ((r && r.data && r.data.list) || []).filter(q => q.name !== trim(m.collector_name));
+      const old = ((r && r.data && r.data.list) || []).find(q => q.name === trim(m.collector_name));
+      list.unshift({ name: trim(m.collector_name), cnic: trim(m.collector_cnic) || (old && old.cnic) || '' });
+      await save('drafts', { id: 'bank-collectors', data: { list }, created_at: new Date().toISOString() });
+    } catch {} }
     await save('bank_letters', { id: uid(), account_id: bkA.id, kind: m.kind, date: m.date, data: keep }); renderBank();
   } catch (err) { fail(err); }
 });
