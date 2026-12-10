@@ -1403,7 +1403,8 @@ function bkModel() {
   const f = $('#bkForm'), v = {}; $$('[name]', f).forEach(el => { v[el.name] = el.type === 'checkbox' ? el.checked : trim(el.value); });
   const a = bkA, sgs = a.signatories || [];
   return { ...v, letterhead: a.letterhead, entity: a.entity || (LH[a.letterhead] || {}).name, bank: a.bank, title: a.title, account_no: a.account_no, iban: a.iban, stamp: a.stamp,
-    signers: sgs.map((s, i) => ({ ...s, idx: i })).filter(s => v['sg' + s.idx]), to: v.to, holders: v.holders };
+    signers: sgs.map((s, i) => ({ ...s, idx: i })).filter(s => v['sg' + s.idx]), to: v.to, holders: v.holders,
+    show_stamp: v.sign_mode === 'both' || v.sign_mode === 'stamp', ...Object.fromEntries(sgs.map((s, i) => ['ss' + i, v.sign_mode === 'both' || v.sign_mode === 'sig'])) };
 }
 async function bkRender() {
   if (!bkA) return; const m = bkModel(), bg = await loadLH(m.letterhead);
@@ -1424,13 +1425,16 @@ async function openBankLetter(a, kind, saved) {
   const chk = (name, label, on) => h('label', { class: 'chk' }, h('input', { type: 'checkbox', name, checked: on ? true : null }), ' ' + label);
   const kindSel = h('select', { name: 'kind' }, h('option', { value: 'statement', text: 'Request for bank statement' }), h('option', { value: 'certificate', text: 'Account maintenance certificate' })); kindSel.value = kind;
   const bankLine = a.branch_name || '';
-  const to = h('textarea', { name: 'to', rows: 4 }); to.value = d.to != null ? d.to : ['The Bank Manager', bankLine, a.branch_address].filter(Boolean).join('\n');
+  const to = h('textarea', { name: 'to', rows: 4 }); to.value = d.to != null ? d.to : ['The Bank Manager', a.bank, bankLine, a.branch_address].filter(Boolean).join('\n');
   const holders = h('textarea', { name: 'holders', rows: 3 }); holders.value = d.holders != null ? d.holders : holdersText(a.holders);
   const note = h('textarea', { name: 'note', rows: 2 }); note.value = d.note || '';
   const dl = h('datalist', { id: 'bkPeriods' }, BKPERIODS.map(p => h('option', { value: p })));
   const dl2 = h('datalist', { id: 'bkPurposes' }, ['our record', 'Federal Board of Revenue and Punjab Revenue Authority', 'Punjab Revenue Authority (PRA)', 'Federal Board of Revenue (FBR)'].map(p => h('option', { value: p })));
   const hasSt = !!(a.stamp && bkSigs[a.stamp]);
+  const signSel = h('select', { name: 'sign_mode' }, [['', '— Please choose —'], ['both', 'Yes: signature and stamp'], ['sig', 'Signature only (no stamp)'], ['stamp', 'Stamp only (no signature)'], ['none', 'No: leave blank for signing by hand']].map(([v, t]) => h('option', { value: v, text: t })));
+  signSel.value = d.sign_mode != null ? d.sign_mode : '';
   const form = $('#bkForm'); form.replaceChildren(
+    fld('Signature & stamp required on this letter?', signSel, 'bk-ask'),
     h('div', { class: 'row3' }, fld('Letter', kindSel), fld('Date', inp('date', d.date || today(), { type: 'date' })), chk('mention_iban', 'Also mention the IBAN', d.mention_iban)),
     fld('Addressed to', to),
     h('div', { class: 'bk-st' },
@@ -1441,8 +1445,8 @@ async function openBankLetter(a, kind, saved) {
       h('div', { class: 'row2' }, fld('Account holders with ID card numbers (one per line: Name | CNIC)', holders), fld('Account opening date', inp('opened', d.opened != null ? d.opened : "To be added from the bank's record")))),
     h('div', { class: 'row3' }, fld('Authorised person to collect', inp('collector_name', d.collector_name || '')), fld('Their CNIC no.', inp('collector_cnic', d.collector_cnic || '')), chk('copy_attached', 'CNIC copy attached', d.copy_attached != null ? d.copy_attached : true)),
     fld('Extra paragraph (optional, **bold** supported)', note),
-    h('div', { class: 'bksigs' }, h('b', { text: 'Signed by' }), sgs.map((s, i) => h('span', { class: 'bksg' }, chk('sg' + i, s.name + (s.title ? ', ' + s.title : ''), d['sg' + i] != null ? d['sg' + i] : true), chk('ss' + i, 'with signature' + (s.sig && !bkSigs[s.sig] ? ' (not uploaded yet)' : ''), d['ss' + i] != null ? d['ss' + i] : !!(s.sig && bkSigs[s.sig])))),
-      chk('show_stamp', 'Print stamp' + (a.stamp && !hasSt ? ' (not uploaded yet)' : ''), d.show_stamp != null ? d.show_stamp : hasSt)));
+    h('div', { class: 'bksigs' }, h('b', { text: 'Signed by' }), sgs.map((s, i) => h('span', { class: 'bksg' }, chk('sg' + i, s.name + (s.title ? ', ' + s.title : '') + (s.sig && !bkSigs[s.sig] ? ' (signature not uploaded yet)' : ''), d['sg' + i] != null ? d['sg' + i] : true))),
+      h('span', { class: 'small muted', text: a.stamp && !hasSt ? 'Stamp image not uploaded yet (Signatures & stamp).' : '' })));
   const sync = () => { const k = kindSel.value; $('.bk-st', form).hidden = k !== 'statement'; $('.bk-ce', form).hidden = k !== 'certificate'; };
   sync(); form.oninput = form.onchange = () => { sync(); bkSched(); };
   $('#bkTitle').textContent = bkLabel(a);
@@ -1455,10 +1459,11 @@ function bkFileName(m) {
 }
 $('#bkPdf').addEventListener('click', async () => {
   try {
+    if (!$('#bkForm [name=sign_mode]').value) { toast('Please answer: is a signature and stamp required on this letter?'); $('#bkForm [name=sign_mode]').focus(); return; }
     await bkRender(); if (!bkLast) return; const { m, pages } = bkLast;
     const doc = toPDF(pages); doc.setProperties({ title: bkFileName(m).replace(/\.pdf$/, ''), author: m.entity, creator: 'Energix Finance' }); doc.save(bkFileName(m));
-    const keep = {}; ['kind', 'date', 'to', 'period', 'purpose', 'signed_stamped', 'cert_purpose', 'holders', 'opened', 'collector_name', 'collector_cnic', 'copy_attached', 'note', 'mention_iban', 'show_stamp'].forEach(k => { keep[k] = m[k]; });
-    (bkA.signatories || []).forEach((s, i) => { keep['sg' + i] = m['sg' + i]; keep['ss' + i] = m['ss' + i]; });
+    const keep = {}; ['kind', 'date', 'to', 'period', 'purpose', 'signed_stamped', 'cert_purpose', 'holders', 'opened', 'collector_name', 'collector_cnic', 'copy_attached', 'note', 'mention_iban', 'sign_mode'].forEach(k => { keep[k] = m[k]; });
+    (bkA.signatories || []).forEach((s, i) => { keep['sg' + i] = m['sg' + i]; });
     await save('bank_letters', { id: uid(), account_id: bkA.id, kind: m.kind, date: m.date, data: keep }); renderBank();
   } catch (err) { fail(err); }
 });

@@ -143,3 +143,4 @@ td.age.old{color:#b3261e;font-weight:700}tr.overduerow td:first-child{box-shadow
 .bkform [hidden]{display:none!important}
 #bkPages{max-height:46vh}.bkform{max-height:34vh}
 .bksg{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.bk-ask select{font-weight:600;border:2px solid #b45309}
