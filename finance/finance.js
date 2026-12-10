@@ -1386,9 +1386,10 @@ function layoutBankLetter(m, bg, assets) {
   const sg = (m.signers || []).filter(Boolean); ensure(135);
   const n = sg.length, cxs = n === 1 ? [L + 90] : n === 2 ? [L + 92, R - 92] : [L + 78, (L + R) / 2, R - 78];
   const sy = y + 66;
+  { const st = m.show_stamp ? assets[m.stamp] : null;   // one stamp, placed beside the signatures so it never covers them
+    if (st && n) { const w = 78, hh = Math.min(78, w * st.r), sx = n === 1 ? cxs[0] + 120 : n === 2 ? (cxs[0] + cxs[1]) / 2 : (cxs[1] + cxs[2]) / 2 + 4; add({ t: 'i', src: st.src, x: sx - w / 2, y: sy - hh + 14, w, h: hh }); } }
   sg.forEach((s, k) => {
-    const i = s.idx, cx = cxs[k] || cxs[cxs.length - 1], a = (assets[s.sig] || null), st = m.show_stamp ? assets[m.stamp] : null;
-    if (st) { const w = 70, hh = Math.min(70, w * st.r); add({ t: 'i', src: st.src, x: cx - w / 2 + 16, y: sy - hh + 8, w, h: hh }); }
+    const i = s.idx, cx = cxs[k] || cxs[cxs.length - 1], a = (assets[s.sig] || null);
     if (m['ss' + i] && a) { let w = 124, hh = w * a.r; if (hh > 56) { hh = 56; w = hh / a.r; } add({ t: 'i', src: a.src, x: cx - w / 2, y: sy - hh - 2, w, h: hh }); }
     T(s.name, cx, sy + 12, { style: 'bold', align: 'center', size: 10 });
     if (s.title) T(s.title, cx, sy + 25, { align: 'center', size: 10 });
