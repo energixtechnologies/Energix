@@ -9,7 +9,7 @@
 <link rel="icon" href="/img/favicon-32.png" sizes="32x32">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/finance/finance.css?v=26">
+<link rel="stylesheet" href="/finance/finance.css?v=27">
 </head>
 <body>
 
@@ -31,7 +31,7 @@
   <header class="top">
     <div class="wrap bar">
       <a href="/" class="brand"><img src="/img/logo-mark.png" alt="Energix Technologies"></a>
-      <div class="title"><b>Finance</b><span id="modeTag" class="tag"></span><span class="tag" style="background:#eef3ea;color:#245a0d">v26</span></div>
+      <div class="title"><b>Finance</b><span id="modeTag" class="tag"></span><span class="tag" style="background:#eef3ea;color:#245a0d">v27</span></div>
       <div class="who">
         <span id="userEmail" class="muted small"></span>
         <button class="btn ghost sm" id="sigBtn" type="button">Signatures &amp; stamp</button>
@@ -46,6 +46,7 @@
       <button role="tab" data-tab="quotations">2 &middot; Quotations</button>
       <button role="tab" data-tab="accounts">3 &middot; Accounts</button>
       <button role="tab" data-tab="invoices">4 &middot; Invoices</button>
+      <button role="tab" data-tab="bank">5 &middot; Bank</button>
     </nav>
   </header>
 
@@ -137,6 +138,46 @@
         <div class="card">
           <h2>Saved accounts</h2>
           <div class="tablewrap"><table class="tbl" id="aList"></table></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- E. BANK -->
+    <section data-panel="bank" hidden>
+      <div class="grid2">
+        <form id="bForm" class="card" autocomplete="off">
+          <h2>Bank account</h2>
+          <input type="hidden" name="id">
+          <input type="hidden" name="entity">
+          <div class="row2">
+            <label>Company / letterhead<select name="letterhead"><option value="energix">Energix Technologies</option><option value="tpc">The Power Cube</option><option value="lm">London Melt Lahore</option></select></label>
+            <label>Account title<input name="title" maxlength="160"></label>
+          </div>
+          <div class="row2">
+            <label>Bank<input name="bank" maxlength="120"></label>
+            <label>Branch name<input name="branch_name" maxlength="160" placeholder="e.g. (1145) CMA Society Branch"></label>
+          </div>
+          <label>Branch address<input name="branch_address" maxlength="240"></label>
+          <div class="row3">
+            <label>Branch code<input name="branch_code" maxlength="30"></label>
+            <label>Account no.<input name="account_no" maxlength="40"></label>
+            <label>IBAN<input name="iban" maxlength="40"></label>
+          </div>
+          <label>Account holders <span class="muted small">(one per line: Name | CNIC no.)</span><textarea name="holders" rows="3" maxlength="600"></textarea></label>
+          <label>Letters signed by <span class="muted small">(one per line: Name | Title | Phone | signature id)</span><textarea name="signatories" rows="3" maxlength="600" placeholder="Maaz Ahmad | Partner | 0315-0000000 | sign-maaz"></textarea></label>
+          <label>Stamp used on letters <span class="muted small">(upload it under &ldquo;Signatures &amp; stamp&rdquo;)</span><select name="stamp"><option value="">None</option><option value="stamp">Energix stamp</option><option value="stamp-tpc">The Power Cube stamp</option><option value="stamp-lm">London Melt Lahore stamp</option></select></label>
+          <div class="actions"><button class="btn primary" type="submit">Save bank account</button><button class="btn ghost" type="button" data-reset="bForm">Clear</button></div>
+        </form>
+        <div>
+          <div class="card">
+            <h2>Bank accounts &amp; letters</h2>
+            <p class="muted small">Pick a letter for an account: it opens on the right letterhead, ready to edit, preview and download as PDF.</p>
+            <div class="tablewrap"><table class="tbl" id="bList"></table></div>
+          </div>
+          <div class="card" style="margin-top:20px">
+            <h2>Letters issued</h2>
+            <div class="tablewrap"><table class="tbl" id="bHist"></table></div>
+          </div>
         </div>
       </div>
     </section>
@@ -239,6 +280,11 @@
   <div class="dlgbar"><b id="proofTitle">Payment evidence</b><button class="btn ghost sm" id="proofClose" type="button">Close</button></div>
   <div id="proofView" class="proofview"></div>
 </dialog>
+<dialog id="bkDlg" class="dlg wide">
+  <div class="dlgbar"><b id="bkTitle">Bank letter</b><div><button class="btn ghost sm" id="bkClose" type="button">Close</button> <button class="btn primary sm" id="bkPdf" type="button">Download PDF</button></div></div>
+  <form id="bkForm" class="bkform" autocomplete="off" onsubmit="return false"></form>
+  <div id="bkPages" class="pages"></div>
+</dialog>
 <dialog id="pvDlg" class="dlg wide">
   <div class="dlgbar"><b id="pvTitle">Invoice preview</b><div><button class="btn ghost sm" id="pvBack" type="button">Back to edit</button> <button class="btn primary sm" id="pvPdf" type="button">Generate PDF</button> <button class="btn primary sm" id="pvSend" type="button">Send invoice</button> <button class="btn ghost sm" id="pvClose" type="button">Close</button></div></div>
   <div id="pvPages" class="pages"></div>
@@ -289,6 +335,6 @@
 
 <script src="/js/config.js"></script>
 <script src="/finance/vendor/jspdf.umd.min.js"></script>
-<script src="/finance/finance.js?v=26"></script>
+<script src="/finance/finance.js?v=27"></script>
 </body>
 </html>

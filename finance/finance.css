@@ -132,3 +132,14 @@ td.age.old{color:#b3261e;font-weight:700}tr.overduerow td:first-child{box-shadow
 
 .adjrow{display:grid;grid-template-columns:118px 68px minmax(0,1fr) 96px 26px;gap:6px;align-items:center;margin-bottom:10px}.adjrow>input:first-child{grid-column:1/-1}
 .adjrow .amt{text-align:right;font-weight:600;font-size:14px;white-space:nowrap}.adjrow button{background:none;border:0;color:var(--red);cursor:pointer;font-size:18px}.adjrow select,.adjrow input{min-width:0;width:100%}
+/* bank tab */
+.tbl tr.sep td{background:#eef3ea;font:600 11.5px Inter,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#245a0d;padding:7px 10px}
+.tbl tr.sep:hover td{background:#eef3ea}
+.bkform{padding:14px 18px;display:grid;gap:10px;border-bottom:1px solid var(--line);max-height:46vh;overflow:auto}
+.bkform label{display:grid;gap:4px;font:500 12.5px Inter,sans-serif;color:var(--muted)}
+.bkform label.chk{display:flex;align-items:center;gap:8px;color:var(--ink,#16221a);font:500 13.5px Inter,sans-serif}
+.bkform input:not([type=checkbox]),.bkform textarea,.bkform select{font:14px Inter,sans-serif;padding:8px 10px;border:1px solid var(--line);border-radius:6px;width:100%;box-sizing:border-box}
+.bksigs{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center}
+.bkform [hidden]{display:none!important}
+#bkPages{max-height:46vh}.bkform{max-height:34vh}
+.bksg{display:flex;gap:14px;align-items:center;flex-wrap:wrap}

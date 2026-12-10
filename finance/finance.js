@@ -37,7 +37,7 @@ const CFG = window.ENERGIX || {};
 const REMOTE = !!CFG.SUPABASE_URL && !CFG.SUPABASE_URL.includes('YOUR-PROJECT-REF') && !!CFG.SUPABASE_ANON_KEY;
 
 /* ================= data model ================= */
-const TABLES = ['customers', 'accounts', 'quotations', 'invoices', 'payments', 'drafts', 'assets'];
+const TABLES = ['customers', 'accounts', 'quotations', 'invoices', 'payments', 'drafts', 'assets', 'bank_accounts', 'bank_letters'];
 const COLS = {
   customers: ['id', 'title', 'name', 'company', 'address', 'mobile', 'email', 'created_at'],
   accounts: ['id', 'title', 'bank', 'branch_code', 'account_no', 'iban', 'branch_address', 'ntn', 'gst', 'pra', 'created_at'],
@@ -45,9 +45,11 @@ const COLS = {
   invoices: ['id', 'adjustments', 'invoice_no', 'date', 'due_date', 'project', 'po_no', 'customer_id', 'account_id', 'quotation_id', 'customer_snapshot', 'account_snapshot', 'items', 'taxes', 'subtotal', 'tax_total', 'total', 'status', 'notes', 'words_style', 'show_sign', 'created_at'],
   payments: ['id', 'invoice_id', 'date', 'amount', 'method', 'reference', 'details', 'created_at'],
   drafts: ['id', 'data', 'created_at'],
-  assets: ['id', 'data', 'created_at']
+  assets: ['id', 'data', 'created_at'],
+  bank_accounts: ['id', 'letterhead', 'entity', 'title', 'bank', 'branch_name', 'branch_address', 'branch_code', 'account_no', 'iban', 'holders', 'signatories', 'stamp', 'opened', 'notes', 'created_at'],
+  bank_letters: ['id', 'account_id', 'kind', 'date', 'data', 'created_at']
 };
-const db = { customers: [], accounts: [], quotations: [], invoices: [], payments: [], drafts: [], assets: [] };
+const db = { customers: [], accounts: [], quotations: [], invoices: [], payments: [], drafts: [], assets: [], bank_accounts: [], bank_letters: [] };
 const byId = (t, id) => db[t].find(r => r.id === id);
 const pick = (t, row) => { const o = {}; COLS[t].forEach(c => { if (row[c] !== undefined) o[c] = row[c]; }); return o; };
 function memUpsert(t, row) { const i = db[t].findIndex(r => r.id === row.id); if (i >= 0) db[t][i] = { ...db[t][i], ...row }; else db[t].push(row); }
@@ -90,7 +92,7 @@ const Remote = {
           out = out.concat(rows || []); if (!rows || rows.length < step) break; from += step;
         }
         db[t] = out;
-      } catch (e) { if (t === 'drafts' || t === 'assets') { db[t] = []; continue; } throw e; }
+      } catch (e) { if (t === 'drafts' || t === 'assets' || t.startsWith('bank_')) { db[t] = []; continue; } throw e; }
     }
   },
   async saveMany(t, rows) {
@@ -1007,7 +1009,7 @@ function toPDF(pages) {
       if (c.t === 'r') { const f = !!c.fill, s = c.stroke !== false; if (f) d.setFillColor(...c.fill); d.setDrawColor(0, 0, 0); d.setLineWidth(c.lw || BORDER); d.rect(c.x, c.y, c.w, c.h, f && s ? 'FD' : f ? 'F' : 'S'); }
       else if (c.t === 'l') { d.setDrawColor(0, 0, 0); d.setLineWidth(c.lw || BORDER); d.line(c.x1, c.y1, c.x2, c.y2); }
       else if (c.t === 't') { d.setFont(c.font, c.style); d.setFontSize(c.size); d.setTextColor(...(c.color || [0, 0, 0])); d.text(c.s, c.x, c.y, { align: c.align }); }
-      else if (c.t === 'i') { d.addImage(c.src, 'PNG', c.x, c.y, c.w, c.h); }
+      else if (c.t === 'i') { d.addImage(c.src, c.fmt || 'PNG', c.x, c.y, c.w, c.h); }
       else if (c.t === 'stamp') { stampPDF(d, c); }
     });
   });
@@ -1148,13 +1150,13 @@ $('#restoreFile').addEventListener('change', async e => {
   try {
     const j = JSON.parse(await f.text()); if (j.app !== 'energix-finance' || !j.data) throw new Error('This is not an Energix finance backup file.');
     if (!await askConfirm('Restore ' + TABLES.filter(t => t !== 'drafts' && t !== 'assets').map(t => (j.data[t] || []).length + ' ' + t).join(', ') + '? Existing records with the same ID are overwritten.', 'Restore')) return;
-    for (const t of ['customers', 'accounts', 'quotations', 'invoices', 'payments', 'assets']) { const rows = (j.data[t] || []).map(r => pick(t, r)).filter(r => r.id); for (let i = 0; i < rows.length; i += 200) await store.saveMany(t, rows.slice(i, i + 200)); }
+    for (const t of ['customers', 'accounts', 'quotations', 'invoices', 'payments', 'assets', 'bank_accounts', 'bank_letters']) { const rows = (j.data[t] || []).map(r => pick(t, r)).filter(r => r.id); for (let i = 0; i < rows.length; i += 200) await store.saveMany(t, rows.slice(i, i + 200)); }
     renderAll(); toast('Backup restored.');
   } catch (err) { fail(err); }
 });
 
 /* ================= signatures + stamp (stored privately in the database) ================= */
-const SIG_SLOTS = [['sign-prepared', 'Prepared By signature'], ['sign-approved', 'Approved By signature'], ['stamp', 'Company stamp']];
+const SIG_SLOTS = [['sign-prepared', 'Prepared By signature'], ['sign-approved', 'Approved By signature'], ['stamp', 'Company stamp'], ['sign-maaz', 'Maaz Ahmad signature (bank letters)'], ['sign-talha', 'Talha Mahmud signature (bank letters)'], ['stamp-lm', 'London Melt Lahore stamp (bank letters)'], ['stamp-tpc', 'The Power Cube stamp (bank letters)']];
 async function imageToInk(file) {
   const url = URL.createObjectURL(file);
   try {
@@ -1265,7 +1267,203 @@ function restoreDrafts() {
   });
 }
 
-function renderAll() { refreshSelects(); renderCustomers(); renderAccounts(); renderQuotations(); renderInvoices(); }
+/* ================= E. bank: accounts + request letters (bank statement request, account maintenance certificate) ================= */
+const LH = {
+  energix: { name: 'Energix Technologies', file: '/finance/letterheads/energix.jpg', L: 66, R: 548, top: 156, bottom: 704, accent: [0, 112, 32] },
+  tpc: { name: 'The Power Cube', file: '/finance/letterheads/tpc.jpg', L: 54, R: 541, top: 146, bottom: 752, accent: [0, 112, 32] },
+  lm: { name: 'London Melt Lahore', file: '/finance/letterheads/lm.jpg', L: 54, R: 541, top: 134, bottom: 752, accent: [0, 0, 0] }
+};
+const lhCache = {};
+function loadLH(key) {
+  return lhCache[key] || (lhCache[key] = fetch(LH[key].file).then(r => { if (!r.ok) throw new Error('missing'); return r.blob(); })
+    .then(b => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(b); }))
+    .catch(() => { delete lhCache[key]; return null; }));
+}
+async function loadAssetImg(id) {
+  if (!id) return null;
+  if (REMOTE && !db.assets.length) { try { db.assets = (await rest('/rest/v1/assets?select=*')) || []; } catch {} }
+  const row = byId('assets', id); if (!row || !row.data) return null;
+  const im = await loadImg(row.data); return im && im.naturalWidth ? { src: row.data, r: im.naturalHeight / im.naturalWidth } : null;
+}
+const parseHolders = t => String(t || '').split('\n').map(l => l.trim()).filter(Boolean).map(l => { const [n, c] = l.split('|').map(s => s.trim()); return { name: n || '', cnic: c || '' }; });
+const holdersText = a => (a || []).map(x => x.name + (x.cnic ? ' | ' + x.cnic : '')).join('\n');
+const parseSignatories = t => String(t || '').split('\n').map(l => l.trim()).filter(Boolean).map(l => { const [n, ti, ph, sg] = l.split('|').map(s => s.trim()); return { name: n || '', title: ti || '', phone: ph || '', sig: sg || '' }; });
+const signatoriesText = a => (a || []).map(x => [x.name, x.title, x.phone, x.sig].join(' | ').replace(/( \| )+$/, '')).join('\n');
+
+$('#bForm').addEventListener('submit', async e => {
+  e.preventDefault(); const f = e.target, v = readForm(f);
+  if (!v.title && !v.bank && !v.account_no && !v.iban) { toast('Enter at least an account title, bank, account no. or IBAN.', true); return; }
+  const row = { ...v, id: v.id || uid(), entity: (LH[v.letterhead] || LH.energix).name, holders: parseHolders(v.holders), signatories: parseSignatories(v.signatories) };
+  try { await save('bank_accounts', row); fillForm(f, null); renderBank(); toast('Bank account saved.'); } catch (err) { fail(err); }
+});
+$('[data-reset="bForm"]').addEventListener('click', () => fillForm($('#bForm'), null));
+const bkLabel = a => [a.entity, a.bank].filter(Boolean).join(' · ') + (a.account_no ? ' · ' + a.account_no : '');
+function renderBank() {
+  const order = ['energix', 'tpc', 'lm'], accts = [...db.bank_accounts].sort((a, b) => order.indexOf(a.letterhead) - order.indexOf(b.letterhead) || String(a.bank).localeCompare(String(b.bank)));
+  const rows = [];
+  let last = null;
+  accts.forEach(a => {
+    if (a.letterhead !== last) { last = a.letterhead; rows.push(h('tr', { class: 'sep' }, h('td', { colspan: 4, text: (LH[a.letterhead] || {}).name || a.entity || '' }))); }
+    rows.push(h('tr', {},
+      h('td', {}, h('b', { text: a.bank || '' }), h('div', { class: 'muted small', text: [a.branch_name, a.branch_code && 'Code ' + a.branch_code].filter(Boolean).join(' · ') })),
+      h('td', { text: a.account_no || '' }), h('td', { text: a.iban || '' }),
+      h('td', { class: 'acts' },
+        actBtn('Statement request', () => openBankLetter(a, 'statement')),
+        actBtn('Maintenance certificate', () => openBankLetter(a, 'certificate')),
+        actBtn('Edit', () => { fillForm($('#bForm'), { ...a, holders: holdersText(a.holders), signatories: signatoriesText(a.signatories) }); window.scrollTo({ top: 0, behavior: 'smooth' }); }),
+        actBtn('Delete', async () => { if (await askConfirm('Delete this bank account? Letters already issued are kept in the history.')) { try { await remove('bank_accounts', a.id); renderBank(); } catch (err) { fail(err); } } }, 'del'))));
+  });
+  table($('#bList'), [{ t: 'Bank' }, { t: 'Account no.' }, { t: 'IBAN' }, { t: '' }], rows, 'No bank accounts yet. Add one on the left.');
+  const hist = [...db.bank_letters].sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.created_at).localeCompare(String(a.created_at)));
+  table($('#bHist'), [{ t: 'Date' }, { t: 'Letter' }, { t: 'Account' }, { t: '' }], hist.map(l => { const a = byId('bank_accounts', l.account_id); return h('tr', {},
+    h('td', { text: fmtDate(l.date) }), h('td', { text: l.kind === 'certificate' ? 'Account maintenance certificate' : 'Bank statement request' }), h('td', { text: a ? bkLabel(a) : '(deleted account)' }),
+    h('td', { class: 'acts' }, a ? actBtn('Open', () => openBankLetter(a, l.kind, l.data)) : null,
+      actBtn('Delete', async () => { if (await askConfirm('Remove this entry from the letter history?')) { try { await remove('bank_letters', l.id); renderBank(); } catch (err) { fail(err); } } }, 'del'))); }), 'No letters issued yet.');
+}
+
+/* ---- letter layout (same command list as invoices, so the preview and PDF match) ---- */
+const BKPERIODS = ['since account opening', 'last six months', 'last three months', 'last twelve months'];
+const bkSegs = txt => { const out = []; String(txt || '').split('**').forEach((t, i) => { if (t) out.push({ t, b: i % 2 === 1 }); }); return out; };
+function layoutBankLetter(m, bg, assets) {
+  const cfg = LH[m.letterhead] || LH.energix, { L, R } = cfg, W = R - L, ACC = cfg.accent, SZ = 10.5, LHT = 15.5;
+  const P = [[]]; let pg = 0, y = cfg.top;
+  const add = c => P[pg].push(c);
+  const T = (s, x, yy, o = {}) => add({ t: 't', s: safe(s), x, y: yy, font: 'helvetica', style: o.style || 'normal', size: o.size || SZ, align: o.align || 'left', color: o.color });
+  const Ln = (x1, y1, x2, y2, lw = 0.8) => add({ t: 'l', x1, y1, x2, y2, lw });
+  const page = () => { if (bg) add({ t: 'i', src: bg, fmt: 'JPEG', x: 0, y: 0, w: 595.28, h: 841.89 }); if (m.letterhead === 'energix') {
+    const G = [40, 40, 40]; T('Office Address:', 66, 734, { style: 'bold', size: 13, color: G }); T('11-J2, Wapda Town, Lahore', 66, 753, { size: 13, color: G });
+    T('0311 1102823', 84, 796, { size: 10, color: G }); T('info@energixtechnologies.com', 188, 796, { size: 10, color: G }); T('www.energixtechnologies.com', 392, 796, { size: 10, color: G }); } };
+  page();
+  const ensure = hh => { if (y + hh > cfg.bottom) { pg++; P[pg] = []; page(); y = cfg.top - 10; } };
+  const para = (segs, o = {}) => {
+    const size = o.size || SZ, lh = o.lh || LHT, x0 = o.x == null ? L : o.x, w = o.w || W, sp = tw(' ', 'helvetica', 'normal', size);
+    const toks = []; let gap = false;   // a word keeps "glued" to the previous one unless real whitespace sits between them (so a bold phrase followed by a full stop has no stray space)
+    segs.forEach(s => String(s.t).split(/(\s+)/).forEach(p => { if (!p) return; if (/^\s+$/.test(p)) { gap = true; return; } toks.push({ w: p, b: !!s.b, sp: gap }); gap = false; }));
+    const lines = []; let cur = [], cw = 0;
+    toks.forEach(k => { const kw = tw(safe(k.w), 'helvetica', k.b ? 'bold' : 'normal', size), add = (cur.length && k.sp ? sp : 0) + kw; if (cur.length && cw + add > w) { lines.push(cur); cur = []; cw = 0; } const first = !cur.length; cur.push({ ...k, kw, sp: first ? false : k.sp }); cw += (first ? 0 : (k.sp ? sp : 0)) + kw; });
+    if (cur.length) lines.push(cur);
+    ensure(Math.min(lines.length, 2) * lh);   // long paragraphs flow onto the next page line by line (never one orphan line)
+    lines.forEach((ln, li) => { if (li) ensure(lh); let x = x0; ln.forEach(k => { if (k.sp) x += sp; T(k.w, x, y + size, { style: k.b ? 'bold' : 'normal', size, color: o.color }); x += k.kw; }); y += lh; });
+    y += o.gap == null ? 7 : o.gap;
+  };
+  // date + addressee
+  T(fmtDate(m.date), R, y + SZ, { align: 'right' }); y += 30;
+  String(m.to || '').split('\n').map(s => s.trim()).filter(Boolean).forEach(l => { T(l, L, y + SZ); y += 15; });
+  y += 14;
+  // subject
+  const subj = (m.kind === 'certificate' ? 'ACCOUNT MAINTENANCE CERTIFICATE' : 'REQUEST FOR BANK STATEMENT'), sx = L + 66;
+  T('SUBJECT:', L, y + 11, { style: 'bold', size: 11, color: ACC }); T(subj, sx, y + 11, { style: 'bold', size: 11, color: ACC });
+  Ln(sx, y + 13.5, sx + tw(subj, 'helvetica', 'bold', 11), y + 13.5, 0.9); y += 38;
+  para([{ t: 'Dear Sir,' }], { gap: 5 });
+  const acNo = m.account_no + (m.mention_iban && m.iban ? ' (IBAN: ' + m.iban + ')' : '');
+  para([{ t: m.entity + ' is maintaining bank account in your branch of ' + (m.bank || 'your bank') + '. Our account number is ' }, { t: acNo, b: true }, { t: '.' }]);
+  if (m.kind === 'certificate') {
+    const pur = trim(m.cert_purpose);
+    para((pur ? bkSegs(pur).concat([{ t: ', we request you to issue Account Maintenance Certificate with following details.' }]) : [{ t: 'We request you to issue Account Maintenance Certificate with following details.' }]));
+    const rowsT = [['Account Title:', [m.title]], ['Account Number:', [m.account_no]], ['Account Holder Name with ID Card Number:', parseHolders(m.holders).map(x => x.name + ' (CNIC No: ' + (x.cnic || '_____-_______-_') + ')')], ['Account Opening Date:', [m.opened || "To be added from the bank's record"]]];
+    const c1 = Math.round(W * 0.46), FS = 9.5, RH = 13.5;
+    rowsT.forEach(([k, vals]) => {
+      const lines = vals.flatMap(v => wrap(v, W - c1 - 12, 'helvetica', 'normal', FS)); const rh = Math.max(lines.length * RH + 10, 24);
+      ensure(rh + 2); add({ t: 'r', x: L, y, w: c1, h: rh, lw: 0.6 }); add({ t: 'r', x: L + c1, y, w: W - c1, h: rh, lw: 0.6 });
+      T(k, L + 6, y + (rh - 9) / 2 + 8, { size: FS }); lines.forEach((l, i) => T(l, L + c1 + 6, y + 5 + FS + i * RH - 1, { size: FS })); y += rh;
+    });
+    y += 12;
+  } else {
+    const p = trim(m.period || 'since account opening'), rec = !trim(m.purpose) || /record/i.test(m.purpose);
+    const pp = /^since/i.test(p) ? p : /^from/i.test(p) ? 'for the period ' + p : 'for the period of ' + p;
+    const segs = [{ t: 'We request you to issue bank statement ' }, { t: pp, b: true }, { t: rec ? ' for our record.' : '.' }];
+    if (m.signed_stamped) segs.push({ t: ' The bank statement must be signed and stamped' + (rec ? '.' : ' as it has to be submitted to ' + trim(m.purpose) + '.') });
+    para(segs, { gap: 9 });
+  }
+  if (trim(m.note)) para(bkSegs(m.note));
+  if (trim(m.collector_name)) {
+    y += 3; para([{ t: 'The following person has been authorized to collect the ' + (m.kind === 'certificate' ? 'said certificate' : 'statement') + ' on behalf of ' + m.entity + '.' }], { gap: 8 });
+    para([{ t: 'Name: ' + trim(m.collector_name) }], { gap: 2 });
+    if (trim(m.collector_cnic)) para([{ t: 'CNIC No: ' + trim(m.collector_cnic) + (m.copy_attached ? ' (Copy attached)' : '') }], { gap: 8 });
+  }
+  ensure(150); y += 6; para([{ t: 'Best Regards,' }], { gap: 4 });   // keep the sign-off and the signatures together
+  // signature block
+  const sg = (m.signers || []).filter(Boolean); ensure(135);
+  const n = sg.length, cxs = n === 1 ? [L + 90] : n === 2 ? [L + 92, R - 92] : [L + 78, (L + R) / 2, R - 78];
+  const sy = y + 66;
+  sg.forEach((s, k) => {
+    const i = s.idx, cx = cxs[k] || cxs[cxs.length - 1], a = (assets[s.sig] || null), st = m.show_stamp ? assets[m.stamp] : null;
+    if (st) { const w = 70, hh = Math.min(70, w * st.r); add({ t: 'i', src: st.src, x: cx - w / 2 + 16, y: sy - hh + 8, w, h: hh }); }
+    if (m['ss' + i] && a) { let w = 124, hh = w * a.r; if (hh > 56) { hh = 56; w = hh / a.r; } add({ t: 'i', src: a.src, x: cx - w / 2, y: sy - hh - 2, w, h: hh }); }
+    T(s.name, cx, sy + 12, { style: 'bold', align: 'center', size: 10 });
+    if (s.title) T(s.title, cx, sy + 25, { align: 'center', size: 10 });
+    if (s.phone) T('Contact No. ' + s.phone, cx, sy + 38, { align: 'center', size: 10 });
+  });
+  return P;
+}
+
+/* ---- letter dialog ---- */
+let bkA = null, bkSigs = {}, bkT = null;
+function bkModel() {
+  const f = $('#bkForm'), v = {}; $$('[name]', f).forEach(el => { v[el.name] = el.type === 'checkbox' ? el.checked : trim(el.value); });
+  const a = bkA, sgs = a.signatories || [];
+  return { ...v, letterhead: a.letterhead, entity: a.entity || (LH[a.letterhead] || {}).name, bank: a.bank, title: a.title, account_no: a.account_no, iban: a.iban, stamp: a.stamp,
+    signers: sgs.map((s, i) => ({ ...s, idx: i })).filter(s => v['sg' + s.idx]), to: v.to, holders: v.holders };
+}
+async function bkRender() {
+  if (!bkA) return; const m = bkModel(), bg = await loadLH(m.letterhead);
+  const box = $('#bkPages'); if (!bg) { box.replaceChildren(h('p', { class: 'muted', text: 'The letterhead image could not be loaded (finance/letterheads). Reload the page and try again.' })); return; }
+  const pages = layoutBankLetter(m, bg, bkSigs); box.replaceChildren();
+  for (const cmds of pages) { const cv = h('canvas', { width: 1190, height: 1684 }); box.append(cv); await toCanvas(cmds, cv); }
+  bkLast = { m, pages };
+}
+let bkLast = null;
+const bkSched = () => { clearTimeout(bkT); bkT = setTimeout(bkRender, 250); };
+async function openBankLetter(a, kind, saved) {
+  bkA = a; bkSigs = {};
+  const ids = new Set(); (a.signatories || []).forEach(s => s.sig && ids.add(s.sig)); if (a.stamp) ids.add(a.stamp);
+  for (const id of ids) { const im = await loadAssetImg(id); if (im) bkSigs[id] = im; }
+  const d = saved || {}, sgs = a.signatories || [];
+  const fld = (label, el, cls) => h('label', { class: cls || '' }, label, el);
+  const inp = (name, val, extra = {}) => h('input', { name, value: val == null ? '' : val, maxlength: 400, ...extra });
+  const chk = (name, label, on) => h('label', { class: 'chk' }, h('input', { type: 'checkbox', name, checked: on ? true : null }), ' ' + label);
+  const kindSel = h('select', { name: 'kind' }, h('option', { value: 'statement', text: 'Request for bank statement' }), h('option', { value: 'certificate', text: 'Account maintenance certificate' })); kindSel.value = kind;
+  const bankLine = a.branch_name || '';
+  const to = h('textarea', { name: 'to', rows: 4 }); to.value = d.to != null ? d.to : ['The Bank Manager', bankLine, a.branch_address].filter(Boolean).join('\n');
+  const holders = h('textarea', { name: 'holders', rows: 3 }); holders.value = d.holders != null ? d.holders : holdersText(a.holders);
+  const note = h('textarea', { name: 'note', rows: 2 }); note.value = d.note || '';
+  const dl = h('datalist', { id: 'bkPeriods' }, BKPERIODS.map(p => h('option', { value: p })));
+  const dl2 = h('datalist', { id: 'bkPurposes' }, ['our record', 'Federal Board of Revenue and Punjab Revenue Authority', 'Punjab Revenue Authority (PRA)', 'Federal Board of Revenue (FBR)'].map(p => h('option', { value: p })));
+  const hasSt = !!(a.stamp && bkSigs[a.stamp]);
+  const form = $('#bkForm'); form.replaceChildren(
+    h('div', { class: 'row3' }, fld('Letter', kindSel), fld('Date', inp('date', d.date || today(), { type: 'date' })), chk('mention_iban', 'Also mention the IBAN', d.mention_iban)),
+    fld('Addressed to', to),
+    h('div', { class: 'bk-st' },
+      h('div', { class: 'row2' }, fld('Statement period', inp('period', d.period || 'since account opening', { list: 'bkPeriods' })), fld('Purpose / to be submitted to', inp('purpose', d.purpose != null ? d.purpose : 'our record', { list: 'bkPurposes' }))),
+      chk('signed_stamped', 'Statement must be signed and stamped by the bank', d.signed_stamped), dl, dl2),
+    h('div', { class: 'bk-ce' },
+      fld('Reason (type **text** for bold)', inp('cert_purpose', d.cert_purpose != null ? d.cert_purpose : 'For registration purposes with **PRA (Punjab Revenue Authority)**')),
+      h('div', { class: 'row2' }, fld('Account holders with ID card numbers (one per line: Name | CNIC)', holders), fld('Account opening date', inp('opened', d.opened != null ? d.opened : "To be added from the bank's record")))),
+    h('div', { class: 'row3' }, fld('Authorised person to collect', inp('collector_name', d.collector_name || '')), fld('Their CNIC no.', inp('collector_cnic', d.collector_cnic || '')), chk('copy_attached', 'CNIC copy attached', d.copy_attached != null ? d.copy_attached : true)),
+    fld('Extra paragraph (optional, **bold** supported)', note),
+    h('div', { class: 'bksigs' }, h('b', { text: 'Signed by' }), sgs.map((s, i) => h('span', { class: 'bksg' }, chk('sg' + i, s.name + (s.title ? ', ' + s.title : ''), d['sg' + i] != null ? d['sg' + i] : true), chk('ss' + i, 'with signature' + (s.sig && !bkSigs[s.sig] ? ' (not uploaded yet)' : ''), d['ss' + i] != null ? d['ss' + i] : !!(s.sig && bkSigs[s.sig])))),
+      chk('show_stamp', 'Print stamp' + (a.stamp && !hasSt ? ' (not uploaded yet)' : ''), d.show_stamp != null ? d.show_stamp : hasSt)));
+  const sync = () => { const k = kindSel.value; $('.bk-st', form).hidden = k !== 'statement'; $('.bk-ce', form).hidden = k !== 'certificate'; };
+  sync(); form.oninput = form.onchange = () => { sync(); bkSched(); };
+  $('#bkTitle').textContent = bkLabel(a);
+  $('#bkDlg').showModal(); $('#bkPages').replaceChildren(h('p', { class: 'muted', text: 'Preparing preview...' })); await bkRender();
+}
+$('#bkClose').addEventListener('click', () => $('#bkDlg').close());
+function bkFileName(m) {
+  const cl = t => String(t || '').replace(/[\\/:*?"<>|\u0000-\u001F]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 50);
+  return [String(m.date || '').replace(/-/g, ''), cl(m.entity), cl(m.bank), m.kind === 'certificate' ? 'Account Maintenance Certificate' : 'Bank Statement Request'].filter(Boolean).join(' - ') + '.pdf';
+}
+$('#bkPdf').addEventListener('click', async () => {
+  try {
+    await bkRender(); if (!bkLast) return; const { m, pages } = bkLast;
+    const doc = toPDF(pages); doc.setProperties({ title: bkFileName(m).replace(/\.pdf$/, ''), author: m.entity, creator: 'Energix Finance' }); doc.save(bkFileName(m));
+    const keep = {}; ['kind', 'date', 'to', 'period', 'purpose', 'signed_stamped', 'cert_purpose', 'holders', 'opened', 'collector_name', 'collector_cnic', 'copy_attached', 'note', 'mention_iban', 'show_stamp'].forEach(k => { keep[k] = m[k]; });
+    (bkA.signatories || []).forEach((s, i) => { keep['sg' + i] = m['sg' + i]; keep['ss' + i] = m['ss' + i]; });
+    await save('bank_letters', { id: uid(), account_id: bkA.id, kind: m.kind, date: m.date, data: keep }); renderBank();
+  } catch (err) { fail(err); }
+});
+
+function renderAll() { refreshSelects(); renderCustomers(); renderAccounts(); renderQuotations(); renderInvoices(); renderBank(); }
 function logout() { clearSession(); location.reload(); }
 $('#logoutBtn').addEventListener('click', async () => { const s = getSession(); try { if (s) await fetch(CFG.SUPABASE_URL + '/auth/v1/logout', { method: 'POST', headers: { apikey: CFG.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + s.access_token } }); } catch {} logout(); });
 $('#loginForm').addEventListener('submit', async e => {
