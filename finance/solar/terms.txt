@@ -1,0 +1,109 @@
+# I. Quotation Validity
+- Due to economic instability Prices are valid for **{VALID} Days** from the date of quotation
+# II. After Sales Services:
+- The after sales O&M services shall be Free of Cost for One Year from Date of Complete System Installation
+- After Sales Services will be Excluded, in case of
+-- Complete Package is not purchased.
+-- System Expansion Only.
+-- Installation Services Only.
+- After Sales Services Includes the following;
+-- After the completion of site, demonstration will be provided to the client regarding system's working.
+-- Customer will be briefed regarding the faults may happens and how to resolve it as a First Aid.
+-- Meanwhile client will call the "Power Cube" on given number and brief about the issue with fault code.
+-- The Power Cube will move team accordingly and take the inverter to the repair center.
+-- Total SLA for following process is **96 Working Hours** (excluding Repair / Service Center Time).
+--- Collecting the inverter from Client.
+--- Sending it to Repair Center
+--- Install it back to the Client location.
+- All Electrical Equipment are with check warranty at the time of site completion.
+- Any burnt part due to an Electrical Short Circuit or Human Error is not covered in warranty.
+# III. Price & Dollar Parity:
+- Prices are subject to change with change in Government Policies/change in Dollar Exchange Rate.
+- Any clerical/mathematical errors in Quantities are subject to correction.
+# IV. Payment Terms:
+- There are Two Type Payment Mode:
+-- **Mode #1**
+--- 85% Advance Payment
+--- 5% On Delivery of Major Equipment (Solar Panels / Inverter)
+--- 10% On Equipment Installation / Commissioning / Testing
+-- **Mode #2**
+--- As per Client's payment Terms, Equipment will be Delivered / Installed w.r.t to payment received.
+# V. GST:
+- GST and any other taxes (like WHT & I.T) are not included.
+- If any organization have deduction policy of WHT / Income Tax, then that deduction amount shall be added in total quoted price.
+# VI. Solar Panel Warranty: As Per Product Manufacturer
+- Generally, all Tier-1 Manufacturers follows the following warranty terms;
+-- Solar Panels (Product Warranty): **15 Years**
+-- Solar Panels performance Warranty: **30 Years**
+# VII. Solar Inverter/Controller: As Per Product Manufacturer
+- Hybrid Inverters: **5 Years Warranty** bifurcated between (Parts + Services)
+- On Grid Inverter: **5 Years One Time Replacement Warranty.**
+- Damages made by electric failure, fluctuations, surges, fire, misuse, overloading or other natural disaster are not covered in Warranty.
+- To avoid electrical shock - system will be attached to Earthing pit provided by client.
+# VIII. Battery: As Per Product Manufacturer
+- Lithium Ion: **5 Years Warranty** bifurcated between (Parts + Services)
+- Tubular / Lead Acid: **6 Months Replacement.**
+- Damages made by Overcharging, Wrong BMS Connectivity, surges, fire, misuse or other natural disaster are not covered in Warranty.
+# IX. Site Survey
+-- Site survey is very important part of the Project.
+-- Site survey will be performed after the advance payment of **PKR 5000** (Refundable if quotation is matured)
+-- Tentative Quotation will be given as per information provided by client.
+-- At the time of Tentative quotation (without survey of site), it is assumed;
+--- Clear Space for installation
+--- There will be no shadow at the panels
+--- Panels will get optimum sunlight.
+--- Client have required 3-Phase Connection with minimum sanction load of 5kW.
+--- Inverter is to be installed inside mumty.
+# X. Installation & Structure Charges:
+- The price is inclusive of Installation charges. We will advise the kind of structure required to install solar panels as complete survey of the site after initial advance payment.
+- Electricity / Water / Ladder / Local Management / Safe Access to site for Installation is to be provided by client.
+# XI. Mobile/PC Software Interface & Connectivity
+- On Grid GUI Interface: Only Show Total Production (No Bifurcation of Units Import / Export / Consumed)
+- Hybrid GUI Interface: Shows Bifurcation of Units Import / Export / Consumed
+- Connectivity to Inverter can be with Serial/LAN/Bluetooth or Wi-Fi as per manufacture guidelines.
+- Power Cube will always support but is not responsible if there is any issue regarding Software & Its Connectivity.
+# XII. Delivery & Completion Time.
+- Delivery of major equipment 1-5 days after confirmation of order (80% Advance Payment)
+- Project completion shall be in 7-14 days upon delivery of materials depending upon followings;
+-- Span of Project
+-- Schedule of Our Execution Team.
+# XIII. AC & DC Cabling:
+- AC & DC Cable will be used as per Inverter Vendor's Recommendation
+- If cable is not quoted above then it will be charged as per actual.
+- Wiring will be performed as per agreed route with Client.
+- Concealment of conduits inside Wall will be charged as extra scope of work.
+- Load Distribution from Client Main DB is included.
+- UPS Wiring is not included in scope and will be considered as Extra Scope of Work.
+# XIV. System Relocation / Order Reversible
+- Client shall be charged for relocation of systems from one selected site to another site.
+- Advance payment will be non-refundable after one week of advance payment.
+# XV. Transportation
+- In case of project site is out of Lahore City, the transportation to site will be added.
+- Client is to perform Physical Inspection on receiving the Panels at site which includes any;
+-- Glass Breakage,
+-- Cable Damages
+-- Frame Damages
+# XVI. Civil Work
+- Team will do a site survey after the submission of Advance Payment.
+-- Special/Super Structure Design & Construction. In case of less space/Temporary Roof, customized structure is required and will be provided by our Structural Design & Build Firm "Engineerio Tech".
+-- 3D Model will be shared as per client request.
+-- It is assumed that clear roof will be provided for installation of Solar Panel Frame. Any kind of dismantling or Debris removal will be considered as an extra scope of work.
+# XVII. Force Majeure
+-- Definition: "Force Majeure" means events beyond our control that stop us from fulfilling our duties. This includes Acts of God (such as earthquakes, floods, lightning, hurricanes, or other natural disasters), wars, government actions, strikes, fires, power outages, pandemics, and supply chain disruptions.
+-- Notification: We will notify you as soon as possible if a Force Majeure event occurs and how long it might last.
+-- Suspension of Duties: Our obligations will be paused while the Force Majeure event makes it impossible for us to perform them.
+-- Mitigation: We will try our best to overcome the Force Majeure event and continue our duties as soon as possible.
+-- Termination: If the Force Majeure event lasts more than 90 days and seriously affects our performance, either of us can end this agreement with written notice.
+-- No Liability: Neither of us will be responsible for any loss, damage, or delay caused by a Force Majeure event.
+-- Payment Obligations: You still need to pay for any services provided before the Force Majeure event.
+# XVIII. Earthing / Lightning System
+-- Lightning arrestor provide protection from lightning strike.
+-- Lightning Arrestor is optional and will be recommended as per
+--- System Design
+--- Probability Factor
+-- Separate Bore with isolation from all other electrical items.
+-- Lightning Arrestor must be installed 5 feet above the Panels.
+-- AC DC Bore in above quote only provide protection;
+--- Surge from Grid Side
+--- Electrostatic current from equipment
+--- Prevent Humans from Electrostatic Shock / Earth Leakage generated by Equipment

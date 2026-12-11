@@ -144,3 +144,21 @@ td.age.old{color:#b3261e;font-weight:700}tr.overduerow td:first-child{box-shadow
 #bkPages{max-height:46vh}.bkform{max-height:34vh}
 .bksg{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
 .bk-ask select{font-weight:600;border:2px solid #b45309}
+
+/* solar tab */
+.slform{max-height:48vh}
+.slform h3{margin:14px 0 6px;font-size:14px}
+.slform details{margin:8px 0}.slform summary{cursor:pointer;font-weight:600;padding:4px 0}
+.slinc{display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end;padding-bottom:6px}
+.slpages{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px 18px}
+.slpages .chk{display:block;font-weight:400;margin:2px 0}
+.sllines{display:grid;gap:6px;margin:6px 0}
+.slrow{display:grid;grid-template-columns:110px minmax(180px,2.4fr) 90px 62px 58px 78px 74px auto;gap:4px;align-items:start;font-size:12px}
+.slrow input,.slrow textarea,.slrow select{width:100%;font-size:12px;padding:4px 5px;box-sizing:border-box}
+.slrow .n{text-align:right}.slamt{text-align:right;font-weight:600;padding-top:6px}
+.slbtn{display:flex;gap:2px}.slbtn button{padding:3px 6px;font-size:11px}
+.sladd{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:6px 0}.sladd select{max-width:340px}.sladd b{margin-left:auto}
+.sppages{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;padding:12px 16px;max-height:70vh;overflow:auto}
+.sppage{display:flex;gap:10px;border:1px solid #ddd;border-radius:8px;padding:8px}.sppage canvas{width:70px;height:auto;border:1px solid #ccc}
+.sppage div{display:grid;gap:4px;flex:1}.sppage input,.sppage select{width:100%;font-size:12px}
+@media(max-width:800px){.slrow{grid-template-columns:1fr 1fr}}

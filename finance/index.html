@@ -9,7 +9,7 @@
 <link rel="icon" href="/img/favicon-32.png" sizes="32x32">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Barlow+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/finance/finance.css?v=33">
+<link rel="stylesheet" href="/finance/finance.css?v=34">
 </head>
 <body>
 
@@ -31,7 +31,7 @@
   <header class="top">
     <div class="wrap bar">
       <a href="/" class="brand"><img src="/img/logo-mark.png" alt="Energix Technologies"></a>
-      <div class="title"><b>Finance</b><span id="modeTag" class="tag"></span><span class="tag" style="background:#eef3ea;color:#245a0d">v33</span></div>
+      <div class="title"><b>Finance</b><span id="modeTag" class="tag"></span><span class="tag" style="background:#eef3ea;color:#245a0d">v34</span></div>
       <div class="who">
         <span id="userEmail" class="muted small"></span>
         <button class="btn ghost sm" id="sigBtn" type="button">Signatures &amp; stamp</button>
@@ -47,6 +47,7 @@
       <button role="tab" data-tab="accounts">3 &middot; Accounts</button>
       <button role="tab" data-tab="invoices">4 &middot; Invoices</button>
       <button role="tab" data-tab="bank">5 &middot; Bank</button>
+      <button role="tab" data-tab="solar">6 &middot; Solar</button>
     </nav>
   </header>
 
@@ -182,6 +183,36 @@
       </div>
     </section>
 
+    <!-- F. SOLAR QUOTATIONS -->
+    <section data-panel="solar" hidden>
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><h2 style="margin:0">Solar quotations</h2><button class="btn primary" id="slNew" type="button">New solar quotation</button></div>
+        <p class="muted small">Each quotation becomes a complete proposal PDF: cover, letter, project summary, technical pages, priced bill of quantities and terms and conditions.</p>
+        <div class="tablewrap"><table class="tbl" id="slList"></table></div>
+      </div>
+      <div class="grid2" style="margin-top:20px">
+        <div class="card">
+          <h2>Price list</h2>
+          <p class="muted small">Your standard items and rates. A new quotation starts with all of these; edit quantities and rates per client.</p>
+          <form id="siForm" autocomplete="off">
+            <input type="hidden" name="id"><datalist id="siCats"></datalist>
+            <div class="row2"><label>Group<input name="category" list="siCats" maxlength="80"></label><label>Brand<input name="brand" maxlength="80"></label></div>
+            <label>Specification<textarea name="spec" rows="2" maxlength="400"></textarea></label>
+            <div class="row3"><label>Unit<input name="unit" maxlength="12" placeholder="Pcs."></label><label>Default qty<input name="qty" inputmode="decimal"></label><label>Rate (PKR)<input name="rate" inputmode="decimal"></label></div>
+            <div class="actions"><button class="btn primary" type="submit">Save line</button><button class="btn ghost" type="button" data-reset="siForm">Clear</button></div>
+          </form>
+          <div class="tablewrap"><table class="tbl" id="siList"></table></div>
+        </div>
+        <div class="card">
+          <h2>Proposal pages</h2>
+          <p class="muted small">Cover, divider and datasheet pages used in every proposal. They are kept privately in your database. Import them once from an existing proposal PDF.</p>
+          <input type="file" id="spFile" accept="application/pdf" hidden>
+          <div class="actions"><button class="btn primary" id="spImport" type="button">Import pages from a PDF</button></div>
+          <div class="tablewrap"><table class="tbl" id="spList"></table></div>
+        </div>
+      </div>
+    </section>
+
     <!-- D. INVOICES -->
     <section data-panel="invoices" hidden>
       <div id="invList">
@@ -285,6 +316,16 @@
   <form id="bkForm" class="bkform" autocomplete="off" onsubmit="return false"></form>
   <div id="bkPages" class="pages"></div>
 </dialog>
+<dialog id="slDlg" class="dlg wide">
+  <div class="dlgbar"><b id="slTitle">Solar quotation</b><div><span id="slInfo" class="muted small"></span> <button class="btn ghost sm" id="slClose" type="button">Close</button> <button class="btn ghost sm" id="slSave" type="button">Save</button> <button class="btn ghost sm" id="slPrint" type="button">Print</button> <button class="btn primary sm" id="slPdf" type="button">Download PDF</button></div></div>
+  <form id="slForm" class="bkform slform" autocomplete="off" onsubmit="return false"></form>
+  <div id="slPages" class="pages"></div>
+</dialog>
+<dialog id="spDlg" class="dlg wide">
+  <div class="dlgbar"><b>Import proposal pages</b><div><button class="btn ghost sm" id="spCancel" type="button">Cancel</button> <button class="btn primary sm" id="spSave" type="button">Save selected pages</button></div></div>
+  <p class="muted small" style="padding:0 16px">Choose where each page goes. Pages set to Skip are not imported. The letter, BOQ and terms pages are generated for you, so skip them.</p>
+  <div id="spPreview" class="sppages"></div>
+</dialog>
 <dialog id="pvDlg" class="dlg wide">
   <div class="dlgbar"><b id="pvTitle">Invoice preview</b><div><button class="btn ghost sm" id="pvBack" type="button">Back to edit</button> <button class="btn primary sm" id="pvPdf" type="button">Generate PDF</button> <button class="btn primary sm" id="pvSend" type="button">Send invoice</button> <button class="btn ghost sm" id="pvClose" type="button">Close</button></div></div>
   <div id="pvPages" class="pages"></div>
@@ -335,6 +376,6 @@
 
 <script src="/js/config.js"></script>
 <script src="/finance/vendor/jspdf.umd.min.js"></script>
-<script src="/finance/finance.js?v=33"></script>
+<script src="/finance/finance.js?v=34"></script>
 </body>
 </html>

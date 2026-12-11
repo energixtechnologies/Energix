@@ -37,7 +37,8 @@ const CFG = window.ENERGIX || {};
 const REMOTE = !!CFG.SUPABASE_URL && !CFG.SUPABASE_URL.includes('YOUR-PROJECT-REF') && !!CFG.SUPABASE_ANON_KEY;
 
 /* ================= data model ================= */
-const TABLES = ['customers', 'accounts', 'quotations', 'invoices', 'payments', 'drafts', 'assets', 'bank_accounts', 'bank_letters'];
+const TABLES = ['customers', 'accounts', 'quotations', 'invoices', 'payments', 'drafts', 'assets', 'bank_accounts', 'bank_letters', 'solar_quotes', 'solar_items'];
+const LAZY = ['solar_pages'];   // page images: loaded only when needed
 const COLS = {
   customers: ['id', 'title', 'name', 'company', 'address', 'mobile', 'email', 'created_at'],
   accounts: ['id', 'title', 'bank', 'branch_code', 'account_no', 'iban', 'branch_address', 'ntn', 'gst', 'pra', 'created_at'],
@@ -47,9 +48,12 @@ const COLS = {
   drafts: ['id', 'data', 'created_at'],
   assets: ['id', 'data', 'created_at'],
   bank_accounts: ['id', 'letterhead', 'entity', 'title', 'bank', 'branch_name', 'branch_address', 'branch_code', 'account_no', 'iban', 'holders', 'signatories', 'stamp', 'opened', 'notes', 'created_at'],
-  bank_letters: ['id', 'account_id', 'kind', 'date', 'data', 'created_at']
+  bank_letters: ['id', 'account_id', 'kind', 'date', 'data', 'created_at'],
+  solar_quotes: ['id', 'quote_no', 'date', 'client', 'location', 'title', 'kind', 'kw', 'total', 'data', 'created_at'],
+  solar_items: ['id', 'category', 'spec', 'brand', 'unit', 'qty', 'rate', 'sort', 'created_at'],
+  solar_pages: ['id', 'label', 'slot', 'sort', 'data', 'created_at']
 };
-const db = { customers: [], accounts: [], quotations: [], invoices: [], payments: [], drafts: [], assets: [], bank_accounts: [], bank_letters: [] };
+const db = { customers: [], accounts: [], quotations: [], invoices: [], payments: [], drafts: [], assets: [], bank_accounts: [], bank_letters: [], solar_quotes: [], solar_items: [], solar_pages: [] };
 const byId = (t, id) => db[t].find(r => r.id === id);
 const pick = (t, row) => { const o = {}; COLS[t].forEach(c => { if (row[c] !== undefined) o[c] = row[c]; }); return o; };
 function memUpsert(t, row) { const i = db[t].findIndex(r => r.id === row.id); if (i >= 0) db[t][i] = { ...db[t][i], ...row }; else db[t].push(row); }
@@ -57,7 +61,7 @@ function memUpsert(t, row) { const i = db[t].findIndex(r => r.id === row.id); if
 /* ---- Local store (browser only) ---- */
 const LKEY = 'energix_finance_v1';
 const Local = {
-  async load() { try { const j = JSON.parse(localStorage.getItem(LKEY) || '{}'); TABLES.forEach(t => { db[t] = Array.isArray(j[t]) ? j[t] : []; }); } catch { TABLES.forEach(t => { db[t] = []; }); } },
+  async load() { try { const j = JSON.parse(localStorage.getItem(LKEY) || '{}'); TABLES.concat(LAZY).forEach(t => { db[t] = Array.isArray(j[t]) ? j[t] : []; }); } catch { TABLES.concat(LAZY).forEach(t => { db[t] = []; }); } },
   persist() { try { localStorage.setItem(LKEY, JSON.stringify(db)); } catch { toast('Browser storage is full or blocked.', true); } },
   async saveMany(t, rows) { rows.forEach(r => memUpsert(t, r)); this.persist(); },
   async del(t, id) { db[t] = db[t].filter(r => r.id !== id); this.persist(); }
@@ -92,7 +96,7 @@ const Remote = {
           out = out.concat(rows || []); if (!rows || rows.length < step) break; from += step;
         }
         db[t] = out;
-      } catch (e) { if (t === 'drafts' || t === 'assets' || t.startsWith('bank_')) { db[t] = []; continue; } throw e; }
+      } catch (e) { if (t === 'drafts' || t === 'assets' || t.startsWith('bank_') || t.startsWith('solar_')) { db[t] = []; continue; } throw e; }
     }
   },
   async saveMany(t, rows) {
@@ -1491,7 +1495,372 @@ function bkPrintDoc(doc) {
 $('#bkPdf').addEventListener('click', () => bkMake('download'));
 $('#bkPrint').addEventListener('click', () => bkMake('print'));
 
-function renderAll() { refreshSelects(); renderCustomers(); renderAccounts(); renderQuotations(); renderInvoices(); renderBank(); }
+/* ================= F. solar quotation (letter, technical pages, priced BOQ, terms) ================= */
+const SL_GREEN = [0, 112, 32];
+const SL_UNITS = ['Watt', 'Pcs.', 'Mtr.', 'Job', 'Set', 'Lot', 'kW'];
+const SP_SLOTS = [['skip', 'Skip (do not import)'], ['cover', 'Cover page'], ['front', 'Technical section (after the letter)'], ['fin', 'Financial divider (before the BOQ)'], ['terms', 'Terms divider (before the terms)']];
+const spSlotName = k => (SP_SLOTS.find(s => s[0] === k) || [0, k])[1];
+const rupees = n => Math.round(Number(n) || 0).toLocaleString('en-US');
+
+/* ---- proposal pages (private, stored as page images; only the small list is loaded up front) ---- */
+let spMeta = null; const spImg = {};
+async function spLoadMeta(force) {
+  if (spMeta && !force) return spMeta;
+  if (REMOTE) { try { spMeta = (await rest('/rest/v1/solar_pages?select=id,label,slot,sort&order=sort.asc')) || []; } catch { spMeta = []; } }
+  else spMeta = (db.solar_pages || []).map(r => ({ id: r.id, label: r.label, slot: r.slot, sort: r.sort })).sort((a, b) => a.sort - b.sort);
+  return spMeta;
+}
+async function spGet(id) {
+  if (spImg[id]) return spImg[id];
+  let d = null;
+  if (REMOTE) { const r = await rest('/rest/v1/solar_pages?select=data&id=eq.' + encodeURIComponent(id)); d = r && r[0] && r[0].data; } else { const r = byId('solar_pages', id); d = r && r.data; }
+  if (d) spImg[id] = d; return d;
+}
+async function renderSolarPagesLib() {
+  const meta = await spLoadMeta();
+  table($('#spList'), [{ t: 'Order' }, { t: 'Page name' }, { t: 'Goes in' }, { t: '' }], meta.map((p, i) => {
+    const nm = h('input', { value: p.label || '', maxlength: 80 }), sl = h('select', {}, SP_SLOTS.filter(s => s[0] !== 'skip').map(s => h('option', { value: s[0], text: s[1], selected: s[0] === p.slot })));
+    const upd = async () => { try { await save('solar_pages', { id: p.id, label: trim(nm.value), slot: sl.value }); if (REMOTE) db.solar_pages.length = 0; await spLoadMeta(true); } catch (err) { fail(err); } };
+    nm.addEventListener('change', upd); sl.addEventListener('change', async () => { await upd(); renderSolarPagesLib(); });
+    const mv = async d => { const j = i + d; if (j < 0 || j >= meta.length) return; try { await save('solar_pages', { id: p.id, sort: meta[j].sort }); await save('solar_pages', { id: meta[j].id, sort: p.sort }); if (REMOTE) db.solar_pages.length = 0; await spLoadMeta(true); renderSolarPagesLib(); } catch (err) { fail(err); } };
+    return h('tr', {}, h('td', { text: String(i + 1) }), h('td', {}, nm), h('td', {}, sl), h('td', { class: 'acts' }, actBtn('Up', () => mv(-1)), actBtn('Down', () => mv(1)),
+      actBtn('Delete', async () => { if (await askConfirm('Delete this proposal page?')) { try { await remove('solar_pages', p.id); delete spImg[p.id]; await spLoadMeta(true); renderSolarPagesLib(); } catch (err) { fail(err); } } }, 'del')));
+  }), 'No proposal pages yet. Use "Import pages from a PDF" to add your cover, divider and datasheet pages.');
+}
+async function loadPdfJs() {
+  if (window.pdfjsLib) return window.pdfjsLib;
+  await new Promise((res, rej) => { const s = document.createElement('script'); s.src = '/finance/vendor/pdfjs/pdf.min.js?v=1'; s.onload = res; s.onerror = () => rej(new Error('Could not load the PDF reader.')); document.head.append(s); });
+  window.pdfjsLib.GlobalWorkerOptions.workerSrc = '/finance/vendor/pdfjs/pdf.worker.min.js?v=1'; return window.pdfjsLib;
+}
+const SP_GUESS18 = { 1: ['Cover page', 'cover'], 2: ['Divider: Your renewable energy partner', 'front'], 4: ['Divider: Technical proposal', 'front'], 5: ['System architecture and savings', 'front'], 6: ['Inverter datasheet (1)', 'front'], 7: ['Inverter datasheet (2)', 'front'], 8: ['Battery datasheet (1)', 'front'], 9: ['Battery datasheet (2)', 'front'], 10: ['Structure details', 'front'], 11: ['Reference projects', 'front'], 12: ['Divider: Financial proposal', 'fin'], 14: ['Divider: Terms and conditions', 'terms'] };
+let spPend = [];
+$('#spFile').addEventListener('change', async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  const box = $('#spPreview'); box.replaceChildren(h('p', { class: 'muted', text: 'Reading the PDF...' })); $('#spDlg').showModal();
+  try {
+    const pdfjs = await loadPdfJs(), doc = await pdfjs.getDocument({ data: new Uint8Array(await f.arrayBuffer()), isEvalSupported: false }).promise;
+    spPend = []; box.replaceChildren();
+    for (let n = 1; n <= doc.numPages; n++) {
+      const pg = await doc.getPage(n), draw = async sc => { const vp = pg.getViewport({ scale: sc }), cv = document.createElement('canvas'); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height); await pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise; return cv; };
+      const full = await draw(1.75), thumb = await draw(0.22), g = doc.numPages === 18 ? SP_GUESS18[n] : null;
+      const nm = h('input', { value: g ? g[0] : 'Page ' + n, maxlength: 80 }), sl = h('select', {}, SP_SLOTS.map(s => h('option', { value: s[0], text: s[1], selected: s[0] === (g ? g[1] : 'skip') })));
+      spPend.push({ n, cv: full, nm, sl });
+      box.append(h('div', { class: 'sppage' }, thumb, h('div', {}, h('b', { text: 'Page ' + n }), nm, sl)));
+    }
+  } catch (err) { box.replaceChildren(h('p', { class: 'muted', text: 'Could not read that PDF: ' + err.message })); }
+});
+$('#spCancel').addEventListener('click', () => { spPend = []; $('#spDlg').close(); });
+$('#spSave').addEventListener('click', async () => {
+  const use = spPend.filter(p => p.sl.value !== 'skip'); if (!use.length) { toast('Choose where at least one page goes first.', true); return; }
+  const btn = $('#spSave'); btn.disabled = true;
+  try {
+    let base = Math.max(0, ...(await spLoadMeta(true)).map(p => p.sort || 0)), k = 0;
+    for (const p of use) {
+      k++; btn.textContent = 'Saving ' + k + ' / ' + use.length + '...';
+      await save('solar_pages', { id: uid(), label: trim(p.nm.value) || 'Page ' + p.n, slot: p.sl.value, sort: base + p.n * 10, data: p.cv.toDataURL('image/jpeg', 0.74) });
+      if (REMOTE) db.solar_pages.length = 0;
+    }
+    spPend = []; $('#spDlg').close(); await spLoadMeta(true); renderSolarPagesLib(); toast(use.length + ' pages saved.');
+  } catch (err) { fail(err); } finally { btn.disabled = false; btn.textContent = 'Save selected pages'; }
+});
+$('#spImport').addEventListener('click', () => $('#spFile').click());
+
+/* ---- price list ---- */
+function renderSolarItems() {
+  const items = [...db.solar_items].sort((a, b) => (a.sort || 0) - (b.sort || 0));
+  $('#siCats').replaceChildren(...[...new Set(items.map(i => i.category))].map(c => h('option', { value: c })));
+  table($('#siList'), [{ t: 'Group' }, { t: 'Specification' }, { t: 'Brand' }, { t: 'Unit' }, { t: 'Qty', num: 1 }, { t: 'Rate', num: 1 }, { t: '' }], items.map(i => h('tr', {},
+    h('td', { text: i.category }), h('td', { text: i.spec }), h('td', { text: i.brand }), h('td', { text: i.unit }), h('td', { class: 'num', text: fmtQty(i.qty) }), h('td', { class: 'num', text: money(i.rate) }),
+    h('td', { class: 'acts' }, actBtn('Edit', () => { fillForm($('#siForm'), i); window.scrollTo({ top: $('#siForm').offsetTop - 80, behavior: 'smooth' }); }),
+      actBtn('Delete', async () => { if (await askConfirm('Delete this price list line? Saved quotations keep their own copy.')) { try { await remove('solar_items', i.id); renderSolarItems(); } catch (err) { fail(err); } } }, 'del')))), 'The price list is empty.');
+}
+$('#siForm').addEventListener('submit', async e => {
+  e.preventDefault(); const f = e.target, v = readForm(f);
+  if (!v.spec) { toast('Enter the specification.', true); return; }
+  const last = Math.max(0, ...db.solar_items.map(i => i.sort || 0));
+  try { await save('solar_items', { id: v.id || uid(), category: v.category || 'Other', spec: v.spec, brand: v.brand, unit: v.unit || 'Pcs.', qty: num(v.qty) || 1, rate: num(v.rate), sort: v.id ? (byId('solar_items', v.id) || {}).sort : last + 10 }); fillForm(f, null); renderSolarItems(); toast('Price list line saved.'); } catch (err) { fail(err); }
+});
+
+$('[data-reset="siForm"]').addEventListener('click', () => fillForm($('#siForm'), null));
+
+/* ---- quotations list ---- */
+function renderSolar() {
+  renderSolarItems(); renderSolarPagesLib();
+  const rows = [...db.solar_quotes].sort((a, b) => (Date.parse(b.created_at) || 0) - (Date.parse(a.created_at) || 0));
+  table($('#slList'), [{ t: 'Quote no.' }, { t: 'Date' }, { t: 'Client' }, { t: 'System' }, { t: 'Total (PKR)', num: 1 }, { t: '' }], rows.map(q => h('tr', {},
+    h('td', { text: q.quote_no }), h('td', { text: fmtDate(q.date) }), h('td', { text: q.client }), h('td', { text: q.title }), h('td', { class: 'num', text: rupees(q.total) }),
+    h('td', { class: 'acts' }, actBtn('Open', () => openSolar(q)), actBtn('Duplicate', () => openSolar({ ...q, id: null, quote_no: '', date: today(), data: { ...q.data } })),
+      actBtn('Delete', async () => { if (await askConfirm('Delete this solar quotation?')) { try { await remove('solar_quotes', q.id); renderSolar(); } catch (err) { fail(err); } } }, 'del')))), 'No solar quotations yet. Press "New solar quotation".');
+}
+const nextSolarNo = () => { const y = new Date().getFullYear(); let n = db.solar_quotes.filter(q => String(q.quote_no || '').startsWith('TPC-SQ-' + y)).length + 1; const f = k => 'TPC-SQ-' + y + '-' + String(k).padStart(3, '0'); while (db.solar_quotes.some(q => q.quote_no === f(n))) n++; return f(n); };
+
+/* ---- PDF layout: cover, letter, technical pages, BOQ, terms (same command list as invoices / bank letters) ---- */
+function makeFlow(cfg, bg, onPage) {
+  const F = { P: [[]], pg: 0, y: cfg.top }, L = cfg.L, W = cfg.R - cfg.L;
+  F.add = c => F.P[F.pg].push(c);
+  F.T = (s, x, yy, o = {}) => F.add({ t: 't', s: safe(s), x, y: yy, font: 'helvetica', style: o.style || 'normal', size: o.size || 10, align: o.align || 'left', color: o.color });
+  F.R = (x, y, w, hh, o = {}) => F.add({ t: 'r', x, y, w, h: hh, fill: o.fill, stroke: o.stroke, lw: o.lw });
+  F.page = () => { if (bg) F.add({ t: 'i', src: bg, fmt: 'JPEG', x: 0, y: 0, w: 595.28, h: 841.89 }); if (onPage) onPage(F); };
+  F.page();
+  F.ensure = hh => { if (F.y + hh > cfg.bottom) { F.pg++; F.P[F.pg] = []; F.page(); F.y = cfg.top - 6; } };
+  F.para = (segs, o = {}) => {
+    const size = o.size || 10, lh = o.lh || size * 1.5, x0 = o.x == null ? L : o.x, w = o.w || (L + W - x0), sp = tw(' ', 'helvetica', 'normal', size), base = o.bold ? 'bold' : 'normal';
+    const toks = []; let gap = false;
+    segs.forEach(s => String(s.t).split(/(\s+)/).forEach(p => { if (!p) return; if (/^\s+$/.test(p)) { gap = true; return; } toks.push({ w: p, b: !!s.b || !!o.bold, sp: gap }); gap = false; }));
+    const lines = []; let cur = [], cw = 0;
+    toks.forEach(k => { const kw = tw(safe(k.w), 'helvetica', k.b ? 'bold' : 'normal', size), add = (cur.length && k.sp ? sp : 0) + kw; if (cur.length && cw + add > w) { lines.push(cur); cur = []; cw = 0; } const first = !cur.length; cur.push({ ...k, kw, sp: first ? false : k.sp }); cw += (first ? 0 : (k.sp ? sp : 0)) + kw; });
+    if (cur.length) lines.push(cur);
+    F.ensure(Math.min(lines.length, 2) * lh + (o.keep || 0));
+    if (o.bullet) { const by = F.y + size * 0.72; if (o.bullet === 1) F.R(o.bx, by - 2.2, 3.6, 3.6, { fill: SL_GREEN, stroke: false }); else if (o.bullet === 2) F.R(o.bx, by - 1.8, 3, 3, { fill: [30, 30, 30], stroke: false }); else F.R(o.bx, by - 0.5, 5, 1, { fill: [30, 30, 30], stroke: false }); }
+    lines.forEach((ln, li) => { if (li) F.ensure(lh); let x = x0; ln.forEach(k => { if (k.sp) x += sp; F.T(k.w, x, F.y + size, { style: k.b ? 'bold' : 'normal', size, color: o.color }); x += k.kw; }); F.y += lh; });
+    F.y += o.gap == null ? 4 : o.gap;
+  };
+  return F;
+}
+const slSegs = txt => { const out = []; String(txt || '').split('**').forEach((t, i) => { if (t) out.push({ t, b: i % 2 === 1 }); }); return out; };
+const slFull = src => [{ t: 'i', src, fmt: 'JPEG', x: 0, y: 0, w: 595.28, h: 841.89 }];
+function slComputeLines(lines) {
+  const ls = (lines || []).map(l => ({ ...l, amount: Math.round(num(l.qty) * num(l.rate)) }));
+  return { lines: ls, total: ls.reduce((s, l) => s + l.amount, 0) };
+}
+function layoutSolar(q, im) {
+  const out = [], cfg = LH.tpc, L = cfg.L, R = cfg.R, W = R - L, sel = new Set(q.pages || []), meta = im.meta || [];
+  const pagesOf = slot => meta.filter(p => p.slot === slot && sel.has(p.id) && im.pages[p.id]);
+  // 1. cover
+  if (im.cover) {
+    const c = slFull(im.cover), CT = (s, y, size, o = {}) => c.push({ t: 't', s: safe(s), x: 297.6, y, font: 'helvetica', style: 'bold', size, align: 'center', color: o.color || [28, 100, 40] });
+    CT(q.title || 'Solar Power Project', 421, 20); if (q.kind) CT('(' + String(q.kind).toUpperCase() + ')', 435, 11);
+    wrap(q.client || '', 330, 'helvetica', 'bold', 22).slice(0, 2).forEach((l, i, a) => CT(l, 462 + i * 24 - (a.length - 1) * 8, 22, { color: [20, 70, 30] }));
+    if (trim(q.location)) CT(q.location, 492, 15, { color: [20, 70, 30] });
+    out.push(c);
+  }
+  // 2. letter
+  if (q.include_letter !== false) {
+    const F = makeFlow(cfg, im.bg), SZ = 10.5;
+    F.T(fmtDate(q.date), R, F.y + SZ, { align: 'right', size: SZ }); F.y += 26;
+    [q.client, q.location].filter(trim).forEach(l => { F.T(l, L, F.y + SZ, { size: SZ }); F.y += 14.5; });
+    F.y += 12;
+    const subj = trim(q.subject) || 'QUOTATION FOR SOLAR POWER SYSTEM INSTALLATION', sx = L + 50;
+    F.T('Subject:', L, F.y + 11, { style: 'bold', size: 11, color: SL_GREEN }); F.T(subj, sx, F.y + 11, { style: 'bold', size: 11, color: SL_GREEN });
+    F.add({ t: 'l', x1: sx, y1: F.y + 13.5, x2: sx + tw(safe(subj), 'helvetica', 'bold', 11), y2: F.y + 13.5, lw: 0.9 }); F.y += 32;
+    F.para([{ t: trim(q.salutation) || 'Dear Sir,' }], { size: SZ, gap: 8 });
+    String(q.letter || '').split('\n').map(s => s.trim()).filter(Boolean).forEach(p => {
+      if (p.startsWith('* ')) F.para(slSegs(p.slice(2)), { size: SZ, x: L + 30, bullet: 1, bx: L + 16, gap: 5, lh: 14.5 }); else F.para(slSegs(p), { size: SZ, gap: 8, lh: 14.5 });
+    });
+    F.ensure(150); F.y += 4; F.para([{ t: 'Best Regards,' }], { size: SZ, gap: 4 });
+    const sy = F.y + 52, mode = q.sign_mode || 'both', sg = (mode === 'both' || mode === 'sig') ? im.sign : null, st = (mode === 'both' || mode === 'stamp') ? im.stamp : null;
+    if (st) { const w = 62, hh = Math.min(62, w * st.r); F.add({ t: 'i', src: st.src, fmt: 'PNG', x: L + 54, y: sy - hh + 2, w, h: hh }); }
+    if (sg) { const w = 96, hh = Math.min(50, w * sg.r), ww = hh < w * sg.r ? hh / sg.r : w; F.add({ t: 'i', src: sg.src, fmt: 'PNG', x: L + 2, y: sy - hh, w: ww, h: hh }); }
+    F.y = sy + 6;
+    [[q.signer_name, 'bold'], [q.signer_title, 'normal'], [q.signer_phone ? 'Contact No. ' + q.signer_phone : '', 'normal'], [q.signer_email, 'normal']].filter(r => trim(r[0])).forEach(([s, st2]) => { F.ensure(15); F.T(s, L, F.y + 10, { style: st2, size: SZ }); F.y += 14; });
+    F.P.forEach(p => out.push(p));
+  }
+  if (q.include_summary !== false) out.push(slSummary(q, im, cfg));
+  // 3. technical pages, financial divider
+  pagesOf('front').forEach(p => out.push(slFull(im.pages[p.id])));
+  pagesOf('fin').forEach(p => out.push(slFull(im.pages[p.id])));
+  // 4. priced BOQ
+  { const { lines, total } = slComputeLines(q.lines), CW = [72, 172, 76, 32, 38, 45, 52], CX = CW.reduce((a, w, i) => (a.push(i ? a[i - 1] + CW[i - 1] : L), a), []), SZ = 7.4, PAD = 3.5, LP = 8.8;
+    const hdr = ['Equipment', 'Specification', 'Brand', 'Unit', 'Qty.', 'Unit Rate', 'Total'];
+    const rows = lines.map(l => ({ l, spec: wrap(l.spec || '', CW[1] - 2 * PAD, 'helvetica', 'normal', SZ), brand: wrap(l.brand || '', CW[2] - 2 * PAD, 'helvetica', 'normal', SZ) })); rows.forEach(r => { r.h = Math.max(14, Math.max(r.spec.length, r.brand.length) * LP + 5); });
+    for (let a = 0; a < rows.length;) { let b = a; while (b + 1 < rows.length && rows[b + 1].l.category === rows[a].l.category) b++; const need = wrap(rows[a].l.category || '', CW[0] - 2 * PAD, 'helvetica', 'bold', SZ).length * LP + 6, have = rows.slice(a, b + 1).reduce((t, r) => t + r.h, 0); if (have < need) rows[b].h += need - have; a = b + 1; }
+    let P = null, y = 0; const startPage = first => {
+      P = []; out.push(P); P.push({ t: 'i', src: im.bg, fmt: 'JPEG', x: 0, y: 0, w: 595.28, h: 841.89 }); y = cfg.top - 4;
+      const T = (s, x, yy, o = {}) => P.push({ t: 't', s: safe(s), x, y: yy, font: 'helvetica', style: o.style || 'bold', size: o.size || 10, align: o.align || 'left', color: o.color });
+      if (first) {
+        P.push({ t: 'r', x: L, y, w: W, h: 18, fill: [238, 238, 238], stroke: false }); T(q.boq_title || 'Tentative Quote', L + W / 2, y + 12.5, { size: 11, align: 'center' }); T((q.quote_no || '') + (q.date ? '   |   ' + fmtDate(q.date) : ''), R - 4, y + 12.2, { size: 7.5, align: 'right', style: 'normal', color: [80, 80, 80] }); y += 28;
+        [['Client Name : ' + (q.boq_client || q.client || ''), 11], [q.boq_line1, 10.5], [q.boq_line2, 10.5], [q.boq_line3, 10.5]].filter(r => trim(r[0])).forEach(([s, sz]) => { wrap(s, W, 'helvetica', 'bold', sz).forEach(l => { T(l, L, y + sz, { size: sz }); y += sz + 5.5; }); });
+        y += 6;
+      }
+      const hy = y; CW.forEach((w, i) => { P.push({ t: 'r', x: CX[i], y: hy, w, h: 15, lw: 0.5 }); T(hdr[i], CX[i] + w / 2, hy + 10.4, { size: 7.4, align: 'center', color: SL_GREEN }); }); y += 15;
+    };
+    startPage(true); const segs = [[]]; let cy = y; const room = () => 712;
+    for (let a = 0; a < rows.length;) {   // keep an equipment group together on one page
+      let b = a; while (b + 1 < rows.length && rows[b + 1].l.category === rows[a].l.category) b++;
+      const grp = rows.slice(a, b + 1), gh = grp.reduce((t, r) => t + r.h, 0);
+      if (cy + gh > room() && segs[segs.length - 1].length) { segs.push([]); cy = cfg.top + 15; }
+      grp.forEach(r => { if (cy + r.h > room() && segs[segs.length - 1].length) { segs.push([]); cy = cfg.top + 15; } segs[segs.length - 1].push(r); cy += r.h; }); a = b + 1;
+    }
+    if (cy + 56 > room() && segs[segs.length - 1].length > 1) { const mv = segs[segs.length - 1].pop(); segs.push([mv]); }   // keep the total and amount in words with at least one line
+    let pgi = out.length - 1;
+    segs.forEach((seg, si) => {
+      if (si) { startPage(false); pgi = out.length - 1; }
+      for (let a2 = 0; a2 < seg.length;) { let b2 = a2; while (b2 + 1 < seg.length && seg[b2 + 1].l.category === seg[a2].l.category) b2++;   // category cell must fit its (possibly page-split) group
+        const nd = wrap(seg[a2].l.category || '', CW[0] - 2 * PAD, 'helvetica', 'bold', SZ).length * LP + 6, hv = seg.slice(a2, b2 + 1).reduce((t, r) => t + r.h, 0); if (hv < nd) seg[b2].h += nd - hv; a2 = b2 + 1; }
+      let yy = y; const Pp = out[pgi], Tt = (s, x, y2, o = {}) => Pp.push({ t: 't', s: safe(s), x, y: y2, font: 'helvetica', style: o.style || 'normal', size: o.size || SZ, align: o.align || 'center', color: o.color });
+      let gStart = 0;
+      seg.forEach((r, i) => {
+        [1, 2, 3, 4, 5, 6].forEach(c => Pp.push({ t: 'r', x: CX[c], y: yy, w: CW[c], h: r.h, lw: 0.5 }));
+        const mid = (n, h2) => yy + (r.h - (n - 1) * 9.4) / 2 + 2.6;
+        r.spec.forEach((s, k) => Tt(s, CX[1] + CW[1] / 2, yy + LP + k * LP - 0.5 + (r.h - r.spec.length * LP - 5) / 2 + 2.6));
+        r.brand.forEach((s, k) => Tt(s, CX[2] + CW[2] / 2, yy + LP + k * LP - 0.5 + (r.h - r.brand.length * LP - 5) / 2 + 2.6));
+        const mt = yy + r.h / 2 + 2.6; Tt(r.l.unit || '', CX[3] + CW[3] / 2, mt); Tt(fmtQty(num(r.l.qty)), CX[4] + CW[4] / 2, mt); Tt(rupees(num(r.l.rate)), CX[5] + CW[5] / 2, mt); Tt(rupees(r.l.amount), CX[6] + CW[6] / 2, mt);
+        const last = i === seg.length - 1, nextCat = last ? null : seg[i + 1].l.category;
+        if (last || nextCat !== r.l.category) { const top = seg[gStart] ? seg.slice(0, gStart).reduce((s, x) => s + x.h, y) : y, hh = seg.slice(gStart, i + 1).reduce((s, x) => s + x.h, 0), top2 = y + seg.slice(0, gStart).reduce((s, x) => s + x.h, 0);
+          Pp.push({ t: 'r', x: CX[0], y: top2, w: CW[0], h: hh, lw: 0.5 }); const cl = wrap(r.l.category || '', CW[0] - 2 * PAD, 'helvetica', 'bold', SZ); cl.forEach((s, k) => Tt(s, CX[0] + CW[0] / 2, top2 + hh / 2 - (cl.length - 1) * 4.4 + k * LP + 2.6, { style: 'bold', color: SL_GREEN })); gStart = i + 1; }
+        yy += r.h;
+      });
+      if (si === segs.length - 1) {
+        const rt = (x, w, s, y2, hh) => { Pp.push({ t: 'r', x, y: y2, w, h: hh, lw: 0.5 }); Pp.push({ t: 't', s: safe(s), x: x + w / 2, y: y2 + hh / 2 + 3.2, font: 'helvetica', style: 'bold', size: 9, align: 'center', color: SL_GREEN }); };
+        rt(L, CX[5] - L, q.total_label || 'Total Price in Figures', yy, 20); rt(CX[5], CW[5] + CW[6], 'PKR ' + rupees(total), yy, 20); yy += 20;
+        let words = amountWords(total, 'intl'); words = 'Amount in Words (PKR) : ' + words.replace(/^Rupees\s+/, '') ; const wl = wrap(words, W - 16, 'helvetica', 'bold', 8.4);
+        Pp.push({ t: 'r', x: L, y: yy, w: W, h: 8 + wl.length * 11, lw: 0.5 }); wl.forEach((s, k) => Pp.push({ t: 't', s: safe(s), x: L + W / 2, y: yy + 11 + k * 11, font: 'helvetica', style: 'bold', size: 8.4, align: 'center', color: SL_GREEN })); yy += 8 + wl.length * 11;
+        slAgree(Pp, cfg, L, W);
+      }
+    });
+  }
+  // 5. terms divider + terms
+  pagesOf('terms').forEach(p => out.push(slFull(im.pages[p.id])));
+  if (q.include_terms !== false && trim(q.terms)) {
+    const tcfg = { ...cfg, top: cfg.top + 2, bottom: 702 }, F = makeFlow(tcfg, im.bg, f => slAgree(f.P[f.pg], cfg, L, W)), SZ = 8.6;
+    String(q.terms).replace(/\{VALID\}/g, String(trim(q.valid_days) || '2')).split('\n').map(s => s.replace(/\s+$/, '')).filter(Boolean).forEach(line => {
+      if (line.startsWith('# ')) { F.y += 5; F.para([{ t: line.slice(2), b: true }], { size: 9.8, bold: true, color: SL_GREEN, gap: 3, keep: 24, lh: 14 }); return; }
+      const m = line.match(/^(-{1,3})\s+(.*)$/), lvl = m ? m[1].length : 1, tx = m ? m[2] : line, x0 = L + 12 + lvl * 16;
+      F.para(slSegs(tx), { size: SZ, x: x0 + 8, bullet: lvl, bx: x0 - 2, gap: 2.4, lh: 11.6 });
+    });
+    F.P.forEach(p => out.push(p));
+  }
+  return out;
+}
+/* "I agree..." block at the foot of the BOQ page and every terms page */
+function slAgree(P, cfg, L, W) {
+  const T = (s, x, y, o = {}) => P.push({ t: 't', s: safe(s), x, y, font: 'helvetica', style: o.style || 'normal', size: o.size || 8, align: o.align || 'left', color: o.color });
+  T('I agree to Quotation of Worth PKR: ', L, 722, { size: 8.4, style: 'bold' });
+  P.push({ t: 'l', x1: L + 118, y1: 723, x2: L + 292, y2: 723, lw: 0.5 }); T('With above mentioned', L + 298, 722, { size: 8.4, style: 'bold' }); T('Terms & Conditions.', L + 392, 722, { size: 8.4, style: 'bold', color: SL_GREEN });
+  T('Client Name & Signature', L, 742, { size: 8.4, style: 'bold' }); P.push({ t: 'l', x1: L + 112, y1: 743, x2: L + 330, y2: 743, lw: 0.5 }); T('Dated', L + 345, 742, { size: 8.4, style: 'bold' }); P.push({ t: 'l', x1: L + 376, y1: 743, x2: L + W, y2: 743, lw: 0.5 });
+}
+
+/* executive summary page: key figures, system at a glance, delivery programme, warranty and support */
+function slSummary(q, im, cfg) {
+  const L = cfg.L, R = cfg.R, W = R - L, P = [{ t: 'i', src: im.bg, fmt: 'JPEG', x: 0, y: 0, w: 595.28, h: 841.89 }], { lines, total } = slComputeLines(q.lines);
+  const T = (s, x, y, o = {}) => P.push({ t: 't', s: safe(s), x, y, font: 'helvetica', style: o.style || 'normal', size: o.size || 9, align: o.align || 'left', color: o.color });
+  const Rc = (x, y, w, hh, o = {}) => P.push({ t: 'r', x, y, w, h: hh, fill: o.fill, stroke: o.stroke, lw: o.lw });
+  const kw = num(q.kw), yieldD = num(q.yield_day) || 3.6, tariff = num(q.tariff) || 50, annual = kw * yieldD * 360, save = annual * tariff, pay = save > 0 ? total / save : 0;
+  let y = cfg.top - 2; T('Project Summary', L, y + 14, { style: 'bold', size: 16, color: SL_GREEN }); P.push({ t: 'l', x1: L, y1: y + 20, x2: R, y2: y + 20, lw: 1.2 });
+  T([q.title, q.kind ? '(' + q.kind + ')' : ''].filter(Boolean).join(' ') + '  |  Prepared for ' + (q.client || ''), L, y + 34, { size: 9, color: [70, 70, 70] }); y += 50;
+  const kp = [[kw ? (+kw.toFixed(2)) + ' kWp' : '-', 'Installed solar capacity'], [annual ? rupees(annual) + ' kWh' : '-', 'Estimated annual generation'], [save ? 'PKR ' + rupees(save) : '-', 'Estimated annual savings'], [pay ? pay.toFixed(1) + ' years' : '-', 'Simple payback period']], gw = 10, tw4 = (W - gw * 3) / 4;
+  kp.forEach((k, i) => { const x = L + i * (tw4 + gw); Rc(x, y, tw4, 58, { fill: [234, 245, 236], stroke: false }); Rc(x, y, 3, 58, { fill: SL_GREEN, stroke: false }); T(k[0], x + 12, y + 28, { style: 'bold', size: k[0].length > 14 ? 11.5 : 14, color: SL_GREEN }); wrap(k[1], tw4 - 18, 'helvetica', 'normal', 8).forEach((s, j) => T(s, x + 12, y + 43 + j * 9.5, { size: 8, color: [70, 70, 70] })); });
+  y += 66; wrap('Estimates assume ' + yieldD + ' kWh per kWp per day, 360 days a year and an electricity value of PKR ' + tariff + ' per unit. Actual generation depends on weather, shading and system losses. Payback is the project price divided by the estimated annual savings.', W, 'helvetica', 'normal', 7.4).forEach((s, i) => T(s, L, y + 8 + i * 9, { size: 7.4, color: [100, 100, 100] })); y += 30;
+  const sect = (title) => { T(title, L, y + 11, { style: 'bold', size: 11, color: SL_GREEN }); P.push({ t: 'l', x1: L, y1: y + 16, x2: R, y2: y + 16, lw: 0.5 }); y += 24; };
+  sect('System at a glance');
+  const first = cat => lines.find(l => String(l.category || '').toLowerCase().startsWith(cat));
+  [['Solar modules', first('pv module'), l => (l.spec + ' - ' + (l.brand || '') + ' - ' + (l.unit === 'Watt' ? (+(num(l.qty) / 1000).toFixed(2)) + ' kWp' : fmtQty(num(l.qty)) + ' ' + l.unit)).replace(/ - +-/, ' -')], ['Inverter', first('solar inverter'), l => l.spec + ' - ' + (l.brand || '')], ['Battery storage', first('battery'), l => l.spec + ' - ' + (l.brand || '')], ['Mounting structure', first('pv mounting'), l => l.spec], ['Protection and earthing', first('electric safety'), l => 'DC / AC surge protection, breakers, earthing and lightning protection']].filter(r => r[1]).forEach(([k, l, f], i) => {
+    const txt = wrap(f(l), W - 128, 'helvetica', 'normal', 8.6), hh = Math.max(17, txt.length * 11 + 6); if (i % 2 === 0) Rc(L, y, W, hh, { fill: [246, 248, 246], stroke: false });
+    T(k, L + 8, y + 11.5, { style: 'bold', size: 8.6 }); txt.forEach((s, j) => T(s, L + 120, y + 11.5 + j * 11, { size: 8.6 })); y += hh;
+  });
+  y += 14; sect('Delivery programme');
+  const steps = [['Site survey', 'and design'], ['Procurement', 'and delivery', '1-5 days'], ['Installation', '7-14 days'], ['Testing and', 'commissioning'], ['Handover', 'and training']], sw = W / steps.length;
+  steps.forEach((s, i) => { const x = L + i * sw; Rc(x + 1, y, sw - 2, 44, { fill: i % 2 ? [226, 241, 229] : [210, 233, 214], stroke: false }); T(String(i + 1), x + 8, y + 15, { style: 'bold', size: 12, color: SL_GREEN }); s.forEach((t, j) => T(t, x + 22, y + 14 + j * 10.5, { size: 7.8, style: j === 0 ? 'bold' : 'normal' })); });
+  y += 62; sect('Scope of supply and services');
+  const scope = ['Site survey, system design and engineering', 'Supply of modules, inverter, battery and protection', 'Mounting structure, cabling and earthing', 'Installation, testing and commissioning', 'Monitoring app set-up and client training', 'One year of after-sales O&M support'], cw2 = W / 2;
+  scope.forEach((t, i) => { const x = L + (i % 2) * cw2, yy = y + Math.floor(i / 2) * 15; P.push({ t: 'r', x: x + 2, y: yy + 3.5, w: 4, h: 4, fill: SL_GREEN, stroke: false }); T(t, x + 12, yy + 9, { size: 8.6 }); });
+  y += 3 * 15 + 12; sect('Payment milestones');
+  const ms = [['85%', 'Advance payment on order confirmation'], ['5%', 'On delivery of major equipment (panels and inverter)'], ['10%', 'On installation, commissioning and testing']], mw = (W - 20) / 3;
+  ms.forEach((m, i) => { const x = L + i * (mw + 10); Rc(x, y, mw, 44, { fill: [234, 245, 236], stroke: false }); T(m[0], x + 10, y + 22, { style: 'bold', size: 15, color: SL_GREEN }); wrap(m[1], mw - 66, 'helvetica', 'normal', 7.8).forEach((t, j) => T(t, x + 54, y + 16 + j * 9.4, { size: 7.8 })); });
+  y += 60; sect('Warranty and support');
+  [['Solar panels', '15 years product, 30 years performance (manufacturer)'], ['Hybrid inverter', '5 years (parts and service)'], ['Lithium battery', '5 years (parts and service)'], ['After-sales O&M', 'Free for one year from complete installation'], ['Service response', 'Fault resolution process within 96 working hours (excluding repair-centre time)']].forEach(([k, v], i) => {
+    if (i % 2 === 0) Rc(L, y, W, 17, { fill: [246, 248, 246], stroke: false }); T(k, L + 8, y + 11.5, { style: 'bold', size: 8.6 }); T(v, L + 120, y + 11.5, { size: 8.6 }); y += 17;
+  });
+  return P;
+}
+
+/* ---- quotation editor ---- */
+let slS = null, slLast = null, slT = null, slCoverClean = {};
+const slTxt = {}; const slFetch = async f => slTxt[f] || (slTxt[f] = await fetch('/finance/solar/' + f + '?v=1').then(r => r.ok ? r.text() : '').catch(() => ''));
+async function cleanCover(id, src) {   // paints out the old name/title block so the new text can be written in its place
+  if (slCoverClean[id]) return slCoverClean[id];
+  const im = await loadImg(src); if (!im) return src;
+  const cv = document.createElement('canvas'); cv.width = im.naturalWidth; cv.height = im.naturalHeight; const cx = cv.getContext('2d'), s = cv.width / 595.28;
+  cx.drawImage(im, 0, 0); const x0 = 130 * s, x1 = 470 * s, y0 = 398 * s, y1 = 502 * s;
+  cx.drawImage(cv, 112 * s, y0, 4 * s, y1 - y0, x0, y0, x1 - x0, y1 - y0);
+  return (slCoverClean[id] = cv.toDataURL('image/jpeg', 0.82));
+}
+function slModel() {
+  const f = $('#slForm'), v = {}; $$('[name]', f).forEach(el => { v[el.name] = el.type === 'checkbox' ? el.checked : el.value; });
+  const { total } = slComputeLines(slS.lines);
+  return { ...v, lines: slS.lines, pages: [...slS.pages], total };
+}
+async function slRender() {
+  if (!slS) return; const q = slModel(), box = $('#slPages'), meta = await spLoadMeta();
+  const bg = await loadLH('tpc'); if (!bg) { box.replaceChildren(h('p', { class: 'muted', text: 'The letterhead image could not be loaded. Reload the page and try again.' })); return; }
+  const im = { bg, meta, pages: {}, cover: null, sign: await loadAssetImg('sign-talha'), stamp: await loadAssetImg('stamp-tpc') };
+  for (const p of meta) { if (!slS.pages.has(p.id)) continue; const d = await spGet(p.id); if (!d) continue; if (p.slot === 'cover') { if (!im.cover) im.cover = await cleanCover(p.id, d); } else im.pages[p.id] = d; }
+  const pages = layoutSolar(q, im); box.replaceChildren();
+  for (const cmds of pages) { const cv = h('canvas', { width: 800, height: 1132 }); box.append(cv); await toCanvas(cmds, cv); }
+  $('#slInfo').textContent = pages.length + ' pages  |  Total PKR ' + rupees(q.total); slLast = { q, pages };
+}
+const slSched = () => { clearTimeout(slT); slT = setTimeout(slRender, 400); };
+function slRenderLines() {
+  const box = $('#slLines'); box.replaceChildren();
+  const tot = () => { $('#slTotal').textContent = 'PKR ' + rupees(slComputeLines(slS.lines).total); };
+  slS.lines.forEach((l, i) => {
+    const mk = (k, o = {}) => { const el = h(o.tag || 'input', { value: l[k] == null ? '' : l[k], class: o.cls || '', ...(o.attrs || {}) }); el.addEventListener('input', () => { l[k] = el.value; amt.textContent = rupees(Math.round(num(l.qty) * num(l.rate))); tot(); slSched(); }); return el; };
+    const amt = h('span', { class: 'slamt', text: rupees(Math.round(num(l.qty) * num(l.rate))) });
+    const unit = h('select', {}, SL_UNITS.concat(SL_UNITS.includes(l.unit) || !l.unit ? [] : [l.unit]).map(u => h('option', { value: u, text: u, selected: u === l.unit }))); unit.addEventListener('change', () => { l.unit = unit.value; slSched(); });
+    const spec = mk('spec', { tag: 'textarea', attrs: { rows: 2 } }); spec.value = l.spec || ''; const cat = mk('category', { attrs: { list: 'siCats' } });
+    const mv = d => { const j = i + d; if (j < 0 || j >= slS.lines.length) return; [slS.lines[i], slS.lines[j]] = [slS.lines[j], slS.lines[i]]; slRenderLines(); slSched(); };
+    box.append(h('div', { class: 'slrow' }, cat, spec, mk('brand'), unit, mk('qty', { cls: 'n', attrs: { inputmode: 'decimal' } }), mk('rate', { cls: 'n', attrs: { inputmode: 'decimal' } }), amt,
+      h('span', { class: 'slbtn' }, actBtn('Up', () => mv(-1)), actBtn('Dn', () => mv(1)), actBtn('X', () => { slS.lines.splice(i, 1); slRenderLines(); slSched(); }, 'del'))));
+  });
+  tot();
+}
+async function openSolar(q) {
+  const d = (q && q.data) || {}, meta = await spLoadMeta(), isNew = !q;
+  const items = [...db.solar_items].sort((a, b) => (a.sort || 0) - (b.sort || 0));
+  slS = { id: q && q.id || null, lines: (d.lines || (isNew ? items.map(i => ({ category: i.category, spec: i.spec, brand: i.brand, unit: i.unit, qty: i.qty, rate: i.rate })) : [])).map(l => ({ ...l })), pages: new Set(d.pages || (isNew ? meta.map(p => p.id) : [])) };
+  const v = (k, def = '') => d[k] != null ? d[k] : (q && q[k] != null ? q[k] : def);
+  const letter = v('letter', await slFetch('letter.txt')), terms = v('terms', await slFetch('terms.txt'));
+  const fld = (label, el, cls) => h('label', { class: cls || '' }, label, el);
+  const inp = (name, val, extra = {}) => h('input', { name, value: val == null ? '' : val, maxlength: 300, ...extra });
+  const ta = (name, val, rows) => { const e = h('textarea', { name, rows }); e.value = val || ''; return e; };
+  const sel = (name, val, opts) => { const e = h('select', { name }, opts.map(([k, t]) => h('option', { value: k, text: t }))); e.value = val; return e; };
+  const chk = (name, label, on) => h('label', { class: 'chk' }, h('input', { type: 'checkbox', name, checked: !!on }), ' ' + label);
+  const cs = [...db.customers].sort((a, b) => custLabel(a).localeCompare(custLabel(b)));
+  const dl = h('datalist', { id: 'slClients' }, cs.map(c => h('option', { value: c.name || c.company })));
+  const bySlot = k => meta.filter(p => p.slot === k);
+  const pageChecks = h('div', { class: 'slpages' }, SP_SLOTS.filter(s => s[0] !== 'skip').map(([k, t]) => bySlot(k).length ? h('div', {}, h('b', { text: t }), bySlot(k).map(p => { const c = h('input', { type: 'checkbox', checked: slS.pages.has(p.id) }); c.addEventListener('change', () => { c.checked ? slS.pages.add(p.id) : slS.pages.delete(p.id); slSched(); }); return h('label', { class: 'chk' }, c, ' ' + p.label); })) : null),
+    meta.length ? null : h('p', { class: 'muted small', text: 'No proposal pages imported yet (cover, dividers, datasheets). Import them on the Solar tab.' }));
+  const addSel = h('select', {}, [h('option', { value: '', text: 'Add a line from the price list...' })].concat(items.map(i => h('option', { value: i.id, text: i.category + ': ' + i.spec.slice(0, 70) })))); addSel.addEventListener('change', () => { const i = byId('solar_items', addSel.value); if (i) { slS.lines.push({ category: i.category, spec: i.spec, brand: i.brand, unit: i.unit, qty: i.qty, rate: i.rate }); slRenderLines(); slSched(); } addSel.value = ''; });
+  $('#slForm').replaceChildren(dl,
+    h('div', { class: 'row3' }, fld('Quotation no.', inp('quote_no', (v('quote_no', '') || nextSolarNo()))), fld('Date', inp('date', v('date', today()), { type: 'date' })), fld('System type', sel('kind', v('kind', 'HYBRID'), [['HYBRID', 'Hybrid'], ['ON-GRID', 'On-grid'], ['OFF-GRID', 'Off-grid']]))),
+    h('div', { class: 'row2' }, fld('Client name', inp('client', v('client'), { list: 'slClients' })), fld('Client location', inp('location', v('location')))),
+    h('div', { class: 'row3' }, fld('Project title (cover and summary)', inp('title', v('title', ''), { placeholder: '12kW Solar Power Project' })), fld('Solar capacity (kWp)', inp('kw', v('kw'), { inputmode: 'decimal' })), fld('Valid for (days)', inp('valid_days', v('valid_days', '2')))),
+    h('div', { class: 'row3' }, fld('Electricity value (PKR per unit)', inp('tariff', v('tariff', '50'))), fld('Generation (kWh per kWp per day)', inp('yield_day', v('yield_day', '3.6'))), fld('Letter signed by', inp('signer_name', v('signer_name', 'Talha Mahmud')))),
+    h('div', { class: 'row3' }, fld('Signer title', inp('signer_title', v('signer_title', 'Commercial Manager'))), fld('Signer phone', inp('signer_phone', v('signer_phone', '0304-0002823'))), fld('Signer email', inp('signer_email', v('signer_email', 'mahmudt@tpowercube.com')))),
+    h('div', { class: 'row2' }, fld('Signature and stamp on the letter?', sel('sign_mode', v('sign_mode', 'both'), [['both', 'Yes: signature and stamp'], ['sig', 'Signature only'], ['stamp', 'Stamp only'], ['none', 'No: leave blank']]), 'bk-ask'), h('div', { class: 'slinc' }, chk('include_letter', 'Cover letter', d.include_letter !== false), chk('include_summary', 'Project summary page', d.include_summary !== false), chk('include_terms', 'Terms and conditions', d.include_terms !== false))),
+    h('details', {}, h('summary', { text: 'Letter wording' }), fld('Salutation', inp('salutation', v('salutation', 'Dear Sir,'))), fld('Subject', inp('subject', v('subject', 'QUOTATION FOR SOLAR POWER SYSTEM INSTALLATION'))), fld('Body (blank line not needed; start a line with * for a bullet; **bold**)', ta('letter', letter, 9))),
+    h('h3', { text: 'Pages to include' }), pageChecks,
+    h('h3', { text: 'Bill of quantities' }),
+    h('div', { class: 'row2' }, fld('Title above the table', inp('boq_title', v('boq_title', 'Tentative Quote'))), fld('Client line (default: client name)', inp('boq_client', v('boq_client')))),
+    h('div', { class: 'row3' }, fld('Heading line 1', inp('boq_line1', v('boq_line1'), { placeholder: '20 Panels JINKO Bifacial ~ (12.9 kW)' })), fld('Heading line 2', inp('boq_line2', v('boq_line2'), { placeholder: 'GOODWE 12kW' })), fld('Heading line 3', inp('boq_line3', v('boq_line3'), { placeholder: 'Lithium Ion IP65, 16kwh 51.2V - GOODWE | Elevated Structure' }))),
+    h('div', { id: 'slLines', class: 'sllines' }),
+    h('div', { class: 'sladd' }, addSel, actBtn('Add blank line', () => { slS.lines.push({ category: '', spec: '', brand: '', unit: 'Pcs.', qty: 1, rate: 0 }); slRenderLines(); slSched(); }), h('b', { id: 'slTotal' })),
+    fld('Total line label', inp('total_label', v('total_label', 'Total Price in Figures (Without Net-Metering)'))),
+    h('details', {}, h('summary', { text: 'Terms and conditions (edit freely: # heading, - point, -- sub-point, --- third level)' }), ta('terms', terms, 14)));
+  slRenderLines(); $('#slTitle').textContent = (q && q.id ? 'Solar quotation ' : 'New solar quotation ') + v('quote_no', ''); slLast = null;
+  $('#slDlg').showModal(); $('#slPages').replaceChildren(h('p', { class: 'muted', text: 'Preparing preview...' })); await slRender();
+}
+$('#slForm').addEventListener('input', slSched); $('#slForm').addEventListener('change', slSched);
+$('#slNew').addEventListener('click', () => openSolar(null));
+$('#slClose').addEventListener('click', () => $('#slDlg').close());
+async function slMake(mode) {
+  const btn = mode === 'save' ? $('#slSave') : mode === 'print' ? $('#slPrint') : $('#slPdf'); btn.disabled = true;
+  try {
+    const q = slModel(); if (!trim(q.client)) { toast('Enter the client name first.', true); return; }
+    if (mode !== 'save') { if (!trim(q.sign_mode)) { toast('Choose whether a signature and stamp are required.', true); return; } await slRender(); }
+    const row = await save('solar_quotes', { id: slS.id || uid(), quote_no: q.quote_no, date: q.date, client: q.client, location: q.location, title: q.title, kind: q.kind, kw: num(q.kw) || null, total: q.total, data: { ...q, lines: slS.lines, pages: [...slS.pages] } });
+    slS.id = row.id; renderSolar();
+    if (mode === 'save') { toast('Quotation saved.'); return; }
+    const doc = toPDF(slLast.pages), cl = t => String(t || '').replace(/[\\/:*?"<>|\u0000-\u001F]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+    const name = [String(q.date || '').replace(/-/g, ''), 'The Power Cube', cl(q.client), cl(q.title || 'Solar Quotation'), 'Quotation'].filter(Boolean).join(' - ') + '.pdf';
+    doc.setProperties({ title: name.replace(/\.pdf$/, ''), author: 'The Power Cube', creator: 'Energix Finance' });
+    if (mode === 'print') bkPrintDoc(doc); else doc.save(name);
+  } catch (err) { fail(err); } finally { btn.disabled = false; }
+}
+$('#slSave').addEventListener('click', () => slMake('save')); $('#slPrint').addEventListener('click', () => slMake('print')); $('#slPdf').addEventListener('click', () => slMake('pdf'));
+
+
+function renderAll() { refreshSelects(); renderCustomers(); renderAccounts(); renderQuotations(); renderInvoices(); renderBank(); renderSolar(); }
 function logout() { clearSession(); location.reload(); }
 $('#logoutBtn').addEventListener('click', async () => { const s = getSession(); try { if (s) await fetch(CFG.SUPABASE_URL + '/auth/v1/logout', { method: 'POST', headers: { apikey: CFG.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + s.access_token } }); } catch {} logout(); });
 $('#loginForm').addEventListener('submit', async e => {
