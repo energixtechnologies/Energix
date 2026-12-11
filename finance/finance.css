@@ -162,3 +162,9 @@ td.age.old{color:#b3261e;font-weight:700}tr.overduerow td:first-child{box-shadow
 .sppage{display:flex;gap:10px;border:1px solid #ddd;border-radius:8px;padding:8px}.sppage canvas{width:70px;height:auto;border:1px solid #ccc}
 .sppage div{display:grid;gap:4px;flex:1}.sppage input,.sppage select{width:100%;font-size:12px}
 @media(max-width:800px){.slrow{grid-template-columns:1fr 1fr}}
+.slarch{margin:10px 0;padding:12px;border:1px solid #d9e3d5;border-radius:10px;background:#f7faf6}
+.slarch canvas{display:block;width:100%;max-width:700px;aspect-ratio:700/400;margin-top:10px;border:1px solid #cdd8c9;border-radius:6px;background:#fff}
+.slchips{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.slchips .chip{display:inline-flex;align-items:center;gap:6px;text-transform:none;letter-spacing:0;font-size:13.5px;border-radius:99px;margin:0}
+.slchips .chip input{width:auto;margin:0}
+.slchips .chip:has(input:checked){background:#e2f1e5;border-color:#2e8b3f}

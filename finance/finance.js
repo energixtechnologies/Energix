@@ -1772,27 +1772,28 @@ function slSummary(q, im, cfg) {
   return P;
 }
 
+const SL_ARCH = [['battery', 'Battery storage'], ['grid', 'Utility grid'], ['meter', 'Net meter'], ['generator', 'Generator backup']];
+function slArchDefaults(kind) { kind = String(kind || 'HYBRID').toUpperCase(); return kind === 'OFF-GRID' ? { battery: true, grid: false, meter: false, generator: true } : kind === 'ON-GRID' ? { battery: false, grid: true, meter: true, generator: false } : { battery: true, grid: true, meter: true, generator: false }; }
+function slArchOpts(q) { const d = slArchDefaults(q.kind), o = {}; SL_ARCH.forEach(([k]) => { o[k] = ('arch_' + k) in q ? !!q['arch_' + k] : d[k]; }); if (!o.grid) o.meter = false; return o; }
 function slArch(q, im, cfg) {
   const L = cfg.L, R = cfg.R, W = R - L, P = [{ t: 'i', src: im.bg, fmt: 'JPEG', x: 0, y: 0, w: 595.28, h: 841.89 }];
   const T = (s, x, y, o = {}) => P.push({ t: 't', s: safe(s), x, y, font: 'helvetica', style: o.style || 'normal', size: o.size || 9, align: o.align || 'left', color: o.color });
   const Rc = (x, y, w, hh, o = {}) => P.push({ t: 'r', x, y, w, h: hh, fill: o.fill, stroke: o.stroke, lw: o.lw });
-  const kind = String(q.kind || 'HYBRID').toUpperCase(), hyb = kind === 'HYBRID', off = kind === 'OFF-GRID', name = hyb ? 'Hybrid System' : off ? 'Off-Grid Solar System' : 'On-Grid Solar System';
+  const kind = String(q.kind || 'HYBRID').toUpperCase(), O = slArchOpts(q), name = O.battery && O.grid ? 'Hybrid System' : !O.grid ? 'Off-Grid Solar System' : 'On-Grid Solar System';
   let y = cfg.top - 2; T('System Architecture', (L + R) / 2, y + 14, { style: 'bold', size: 17, color: SL_GREEN, align: 'center' }); y += 34;
   T('Type of system being installed: ' + name, L, y + 10, { style: 'bold', size: 10.5 }); y += 22;
-  // diagram
-  const bw = 104, bh = 42, D = 210, x0 = L, x1 = L + 130, x2 = L + 260, x3 = L + W - bw, ym = y + (hyb || off ? 106 : 62), gc = [226, 241, 229], dk = [210, 233, 214];
+  const bw = 104, bh = 42, x0 = L, x1 = L + 130, x2 = L + 260, x3 = L + W - bw, ym = y + (O.battery ? 106 : 62), gc = [226, 241, 229], dk = [210, 233, 214], low = ym + bh / 2 + 22;
   const box = (x, yy, t1, t2, fl = gc) => { Rc(x, yy, bw, bh, { fill: fl, stroke: false }); Rc(x, yy, 3, bh, { fill: SL_GREEN, stroke: false }); T(t1, x + bw / 2 + 1, yy + (t2 ? 17 : 25), { style: 'bold', size: 9.2, align: 'center', color: SL_GREEN }); if (t2) T(t2, x + bw / 2 + 1, yy + 30, { size: 7.6, align: 'center' }); };
   const ln = (a, b, c2, d) => P.push({ t: 'l', x1: a, y1: b, x2: c2, y2: d, lw: 1.1 });
   const ah = (x, yy, dx, dy) => { const k = 5, px = -dy, py = dx; ln(x, yy, x - dx * k * 1.4 + px * k * 0.6, yy - dy * k * 1.4 + py * k * 0.6); ln(x, yy, x - dx * k * 1.4 - px * k * 0.6, yy - dy * k * 1.4 - py * k * 0.6); };
   const arrow = (a, b, c2, d, both) => { ln(a, b, c2, d); const L2 = Math.hypot(c2 - a, d - b), dx = (c2 - a) / L2, dy = (d - b) / L2; ah(c2, d, dx, dy); if (both) ah(a, b, -dx, -dy); };
-  box(x0, ym - bh / 2, 'Solar Panels', 'PV array'); box(x1, ym - bh / 2, 'Inverter', hyb ? 'Hybrid inverter' : off ? 'Off-grid inverter' : 'Grid-tie inverter', dk);
-  arrow(x0 + bw, ym, x1, ym);
-  if (hyb || off) { box(x1, ym - bh / 2 - 62, 'Battery', 'Lithium storage'); arrow(x1 + bw / 2, ym - bh / 2, x1 + bw / 2, ym - bh / 2 - 20, true); }
-  if (hyb || !off) { box(x1, ym + bh / 2 + 22, 'Home / Loads', 'AC distribution'); arrow(x1 + bw / 2, ym + bh / 2, x1 + bw / 2, ym + bh / 2 + 22); }
-  if (off) { box(x2, ym - bh / 2, 'Home / Loads', 'AC distribution'); arrow(x1 + bw, ym, x2, ym); box(x2, ym + bh / 2 + 22, 'Generator', 'optional backup'); arrow(x2 + bw / 2, ym + bh / 2 + 22, x2 + bw / 2, ym + bh / 2, false); }
-  else { box(x2, ym - bh / 2, 'Net Meter', 'bi-directional'); arrow(x1 + bw, ym, x2, ym); box(x3, ym - bh / 2, 'Utility Grid', 'LESCO / WAPDA'); arrow(x2 + bw, ym, x3, ym, true); }
-  y = ym + bh / 2 + 22 + bh + 14;
-  const cap = hyb ? 'The system keeps generating and supplying the home from solar and battery during load shedding or a power shutdown.' : off ? 'A fully independent system: solar charges the battery and powers the loads, with no dependence on the utility grid.' : 'The system synchronises with the grid and exports surplus power through net metering. It shuts down during load shedding or a power shutdown, as required for safety.';
+  box(x0, ym - bh / 2, 'Solar Panels', 'PV array'); box(x1, ym - bh / 2, 'Inverter', O.battery && O.grid ? 'Hybrid inverter' : !O.grid ? 'Off-grid inverter' : 'Grid-tie inverter', dk); arrow(x0 + bw, ym, x1, ym);
+  if (O.battery) { box(x1, ym - bh / 2 - 62, 'Battery', 'Lithium storage'); arrow(x1 + bw / 2, ym - bh / 2, x1 + bw / 2, ym - bh / 2 - 20, true); }
+  box(x1, low, 'Home / Loads', 'AC distribution'); arrow(x1 + bw / 2, ym + bh / 2, x1 + bw / 2, low);
+  if (O.grid) { let gx = x2; if (O.meter) { box(x2, ym - bh / 2, 'Net Meter', 'bi-directional'); arrow(x1 + bw, ym, x2, ym); gx = x3; arrow(x2 + bw, ym, x3, ym, true); } else arrow(x1 + bw, ym, x2, ym, true); box(gx, ym - bh / 2, 'Utility Grid', 'LESCO / WAPDA'); }
+  if (O.generator) { const gx = O.grid ? x3 : x2; box(gx, low, 'Generator', 'backup via ATS'); arrow(gx, low + bh / 2, x1 + bw, low + bh / 2); }
+  y = low + bh + 14;
+  const cap = O.battery && O.grid ? 'The system keeps generating and supplying the home from solar and battery during load shedding or a power shutdown.' : !O.grid ? 'A fully independent system: solar charges the battery and powers the loads, with no dependence on the utility grid' + (O.generator ? ', and a generator as backup.' : '.') : 'The system synchronises with the grid' + (O.meter ? ' and exports surplus power through net metering' : '') + '. It shuts down during load shedding or a power shutdown, as required for safety.';
   Rc(L, y, W, 26, { fill: [234, 245, 236], stroke: false }); wrap(cap, W - 20, 'helvetica', 'bold', 8.6).slice(0, 2).forEach((t, i) => T(t, L + 10, y + 11 + i * 10.5, { style: 'bold', size: 8.6, color: SL_GREEN })); y += 44;
   // generation table
   T('System Unit Generation (Estimated)', L, y + 12, { style: 'bold', size: 13, color: SL_GREEN }); P.push({ t: 'l', x1: L, y1: y + 17, x2: L + tw('System Unit Generation (Estimated)', 'helvetica', 'bold', 13), y2: y + 17, lw: 0.9 }); y += 28;
@@ -1808,7 +1809,7 @@ function slArch(q, im, cfg) {
   if (kw > 0) { const v = r0(kw); Rc(L, y, W, 44, { fill: [234, 245, 236], stroke: false }); Rc(L, y, 3, 44, { fill: SL_GREEN, stroke: false });
     T('Your ' + (+kw.toFixed(2)) + ' kWp system', L + 14, y + 16, { style: 'bold', size: 10, color: SL_GREEN });
     T('Estimated annual generation: ' + rupees(Math.round(v[4])) + ' kWh', L + 14, y + 31, { style: 'bold', size: 10 }); T('Estimated annual saving: PKR ' + rupees(Math.round(v[5])), L + 270, y + 31, { style: 'bold', size: 10 }); y += 56; }
-  const notes = ['The table above is the estimated unit generation and savings at PKR ' + tf + ' per unit, with ' + yd + ' kWh per kWp per day.', 'Generation also depends on the weather and on shading.', 'A solar panel normally generates about 55 to 65 percent of its total rated capacity.'].concat(off ? [] : ['With net metering, an on-grid system exports more than a hybrid system, because a hybrid system also charges its battery.']);
+  const notes = ['The table above is the estimated unit generation and savings at PKR ' + tf + ' per unit, with ' + yd + ' kWh per kWp per day.', 'Generation also depends on the weather and on shading.', 'A solar panel normally generates about 55 to 65 percent of its total rated capacity.'].concat(O.meter ? ['With net metering, an on-grid system exports more than a hybrid system, because a hybrid system also charges its battery.'] : []);
   notes.forEach(n => wrap(n, W - 18, 'helvetica', 'normal', 8.6).forEach((t, i) => { if (!i) P.push({ t: 'r', x: L + 3, y: y + 3.5, w: 3.4, h: 3.4, fill: SL_GREEN, stroke: false }); T(t, L + 14, y + 9, { size: 8.6 }); y += 11.5; }));
   return P;
 }
@@ -1834,6 +1835,7 @@ async function slRender() {
   const bg = await loadLH('tpc'); if (!bg) { box.replaceChildren(h('p', { class: 'muted', text: 'The letterhead image could not be loaded. Reload the page and try again.' })); return; }
   const im = { bg, meta, pages: {}, cover: null, sign: await loadAssetImg('sign-talha'), stamp: await loadAssetImg('stamp-tpc') };
   for (const p of meta) { if (!slS.pages.has(p.id)) continue; const d = await spGet(p.id); if (!d) continue; if (p.slot === 'cover') { if (!im.cover) im.cover = await cleanCover(p.id, d); } else im.pages[p.id] = d; }
+  { const ac = $('#slArchCv'); if (ac) { const dy = LH.tpc.top + 24; await toCanvas(slArch(q, im, LH.tpc).slice(1).map(c => { const n = { ...c }; ['y', 'y1', 'y2'].forEach(k => { if (n[k] != null) n[k] -= dy; }); return n; }), ac); } }
   const pages = layoutSolar(q, im); box.replaceChildren();
   for (const cmds of pages) { const cv = h('canvas', { width: 800, height: 1132 }); box.append(cv); await toCanvas(cmds, cv); }
   $('#slInfo').textContent = pages.length + ' pages  |  Total PKR ' + rupees(q.total); slLast = { q, pages };
@@ -1876,6 +1878,7 @@ async function openSolar(q) {
     h('div', { class: 'row3' }, fld('Cover heading / project title', inp('title', v('title', ''), { placeholder: '12kW Solar Power Project' })), fld('Solar capacity (kWp)', inp('kw', v('kw'), { inputmode: 'decimal' })), fld('Valid for (days)', inp('valid_days', v('valid_days', '2')))),
     h('div', { class: 'row3' }, fld('Cover line under heading (blank for none)', inp('cover_sub', 'cover_sub' in d ? d.cover_sub : '(' + String(v('kind', 'HYBRID')).toUpperCase() + ')')), fld('Letter date (blank = quotation date)', inp('letter_date', v('letter_date'), { type: 'date' })), fld('Client contact no. (letter)', inp('client_phone', v('client_phone')))),
     fld('Client address (letter; one line per row, blank = client location)', ta('client_address', 'client_address' in d ? d.client_address : v('location'), 2)),
+    h('div', { class: 'slarch' }, h('div', {}, h('b', { text: 'System architecture' }), h('p', { class: 'muted small', text: 'Tick the parts of this system. The diagram updates as you click; changing the system type resets the ticks.' }), h('div', { id: 'slArchChk', class: 'slchips' }, SL_ARCH.map(([k, t]) => h('label', { class: 'chip' }, h('input', { type: 'checkbox', name: 'arch_' + k, checked: slArchOpts({ kind: v('kind', 'HYBRID'), ...Object.fromEntries(SL_ARCH.map(([k2]) => ['arch_' + k2, d['arch_' + k2]]).filter(e => e[1] !== undefined)) })[k] }), ' ' + t)))), h('canvas', { id: 'slArchCv', width: 700, height: 400 })),
     h('div', { class: 'row3' }, fld('Electricity value (PKR per unit)', inp('tariff', v('tariff', '50'))), fld('Generation (kWh per kWp per day)', inp('yield_day', v('yield_day', '3.6'))), fld('Letter signed by', inp('signer_name', v('signer_name', 'Talha Mahmud')))),
     h('div', { class: 'row3' }, fld('Signer title', inp('signer_title', v('signer_title', 'Commercial Manager'))), fld('Signer phone', inp('signer_phone', v('signer_phone', '0304-0002823'))), fld('Signer email', inp('signer_email', v('signer_email', 'mahmudt@tpowercube.com')))),
     h('div', { class: 'row2' }, fld('Signature and stamp on the letter?', sel('sign_mode', v('sign_mode', 'both'), [['both', 'Yes: signature and stamp'], ['sig', 'Signature only'], ['stamp', 'Stamp only'], ['none', 'No: leave blank']]), 'bk-ask'), h('div', { class: 'slinc' }, chk('include_letter', 'Cover letter', d.include_letter !== false), chk('include_summary', 'Project summary page', d.include_summary !== false), chk('include_arch', 'System architecture page', d.include_arch !== false), chk('include_terms', 'Terms and conditions', d.include_terms !== false))),
@@ -1889,7 +1892,7 @@ async function openSolar(q) {
     fld('Total line label', inp('total_label', v('total_label', 'Total Price in Figures (Without Net-Metering)'))),
     h('details', {}, h('summary', { text: 'Terms and conditions (edit freely: # heading, - point, -- sub-point, --- third level)' }), ta('terms', terms, 14)));
   { const F = $('#slForm'), g = n => F.elements[n]; let lk = g('kind').value, ll = g('location').value;   // keep the dependent defaults in step until edited by hand
-    g('kind').addEventListener('change', () => { if (g('cover_sub').value === '(' + lk + ')') g('cover_sub').value = '(' + g('kind').value + ')'; lk = g('kind').value; });
+    g('kind').addEventListener('change', () => { if (g('cover_sub').value === '(' + lk + ')') g('cover_sub').value = '(' + g('kind').value + ')'; lk = g('kind').value; const df = slArchDefaults(lk); SL_ARCH.forEach(([k]) => { g('arch_' + k).checked = df[k]; }); });
     g('location').addEventListener('input', () => { if (g('client_address').value === ll) g('client_address').value = g('location').value; ll = g('location').value; }); }
   slRenderLines(); $('#slTitle').textContent = (q && q.id ? 'Solar quotation ' : 'New solar quotation ') + v('quote_no', ''); slLast = null;
   $('#slDlg').showModal(); $('#slPages').replaceChildren(h('p', { class: 'muted', text: 'Preparing preview...' })); await slRender();
